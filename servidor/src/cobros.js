@@ -71,9 +71,10 @@ export async function listarCobros(db, env, p) {
     db.prepare(`SELECT ${columnas} WHERE c.dia BETWEEN ? AND ? ${orden}`).bind(r.desde, r.hasta),
     db.prepare(`SELECT ${columnas} WHERE c.dia < ? AND c.dia >= ? AND ${SQL_PENDIENTE} ${orden}`)
       .bind(r.desde, arrastreDesde),
-    db.prepare(`SELECT ${columnas} WHERE c.dia < ? AND c.forma IN ('efectivo', 'transferencia', 'mixto') AND NOT ${SQL_PENDIENTE}
+    // También desde el corte: lo de antes no aparece en ninguna parte
+    db.prepare(`SELECT ${columnas} WHERE c.dia < ? AND c.dia >= ? AND c.forma IN ('efectivo', 'transferencia', 'mixto') AND NOT ${SQL_PENDIENTE}
                 AND c.marcado_en >= ? AND c.marcado_en < ? ${orden}`)
-      .bind(r.desde, msDia(r.desde), msDia(r.hasta) + DIA_MS),
+      .bind(r.desde, arrastreDesde, msDia(r.desde), msDia(r.hasta) + DIA_MS),
   ]);
   return ok({
     cobros: rango_.results, pendientes: pend.results, cobradosDespues: despues.results,
