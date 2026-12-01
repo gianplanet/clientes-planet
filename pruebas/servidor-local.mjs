@@ -39,7 +39,7 @@ if (m.status !== 0) { console.error(m.stdout, m.stderr); process.exit(1); }
 const q = (s) => "'" + String(s).replace(/'/g, "''") + "'";
 const sql = [];
 for (const [u, n, t, c, r] of USUARIOS) {
-  sql.push(`INSERT INTO usuarios VALUES (${q(u)}, ${q(n)}, ${q(await hash(CLAVE))}, ${q(t)}, ${q(c)}, ${q(r)});`);
+  sql.push(`INSERT INTO usuarios (usuario, nombre, password_hash, team, cliente, role) VALUES (${q(u)}, ${q(n)}, ${q(await hash(CLAVE))}, ${q(t)}, ${q(c)}, ${q(r)});`);
 }
 for (const c of ['NUME', 'GETBOX', "D'Angelo"]) sql.push(`INSERT INTO clientes (nombre, fecha_alta) VALUES (${q(c)}, '24/09/2026');`);
 const archivo = path.join(estado, 'datos.sql');
