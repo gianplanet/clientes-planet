@@ -214,8 +214,9 @@ function pintarCobros() {
   const cuenta = c => cobDatos.filter(x => c === 'Todos' || x.cliente === c).length;
   $('cob-clientes').innerHTML = ['Todos', ...cobClientes].map(c =>
     `<button class="client-chip${c === cobCliente ? ' active' : ''}" onclick="cobElegirCliente(${jsArg(c)})">${esc(c)} <span class="cnt">${cuenta(c)}</span></button>`).join('');
-  // Un Excel por cliente, siempre los dos (no dependen del filtro de arriba)
-  $('cob-excels').innerHTML = cobClientes.map(c => `<button class="btn-send cob-excel" onclick="cobDescargarExcel(${jsArg(c)})">
+  // "Todos" (la planilla del día para el que cobra, con firma) y uno por cliente.
+  // No dependen del filtro de arriba.
+  $('cob-excels').innerHTML = ['Todos', ...cobClientes].map(c => `<button class="btn-send cob-excel" onclick="cobDescargarExcel(${jsArg(c)})">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
       Excel ${esc(cobNombreCorto(c))}</button>`).join('');
 
@@ -380,12 +381,15 @@ async function cobMarcar(did, forma, ef, tr) {
 }
 
 // ── EXCEL ──
-// Uno por cliente: todo lo de ese cliente en las fechas elegidas (sin la búsqueda de la pantalla)
+// Uno por cliente: todo lo de ese cliente en las fechas elegidas (sin la búsqueda de la pantalla).
+// Con 'Todos': los clientes juntos, para el que cobra a los choferes. Lo sin marcar
+// queda en blanco para anotarlo a mano y cada chofer tiene su lugar para firmar.
 function cobDescargarExcel(cliente) {
+  const todos = cliente === 'Todos';
   const lista = cobFiltrar(cobDatos, cliente, false);
   const pendientes = cobFiltrar(cobPendientes, cliente, false);
   const despues = cobFiltrar(cobCobradosDespues, cliente, false);
-  const corto = cobNombreCorto(cliente);
+  const corto = todos ? 'Todos' : cobNombreCorto(cliente);
   if (!lista.length && !pendientes.length && !despues.length) return toast(`No hay cobros de ${corto} para descargar en esas fechas`);
   const rango = cobVariosDias() ? `del ${cobDiaTexto(cobDesde)} al ${cobDiaTexto(cobHasta)}` : `del ${cobDiaTexto(cobDesde)}`;
   const C = 7;                                   // columnas: A..G
@@ -402,6 +406,16 @@ function cobDescargarExcel(cliente) {
     if (t.nDebe) total(`Debe (${t.nDebe})`, t.debe);
     if (t.nSinMarcar) total(`Sin marcar (${t.nSinMarcar})`, t.sinMarcar);
   };
+  // Lugar para que el chofer firme que entregó la plata (se completa a mano)
+  const linea = '__________________________';
+  const dosCampos = (a, b) => { const r = fila([{ v: `${a} ${linea}`, e: 'sub' }, {}, {}, { v: `${b} ${linea}`, e: 'sub' }]); unir(r, 0, 2); unir(r, 3, 5); };
+  const firma = () => {
+    dosCampos('Efectivo entregado: $', 'Transferencias: $');
+    vacia();
+    dosCampos('Firma del chofer:', 'Aclaración:');
+    vacia();
+    dosCampos('Recibió (cobros):', 'Fecha y hora:');
+  };
   const bloques = (grupos, conSubtotales) => {
     for (const g of grupos) {
       const t = cobTotales(g.items);
@@ -411,17 +425,33 @@ function cobDescargarExcel(cliente) {
         fila([
           { v: c.entregado || cobDiaTexto(c.dia), e: 'celda' }, { v: c.cliente, e: 'celda' }, { v: c.tracking, e: 'celda' },
           { v: c.destinatario, e: 'ajustar' }, { v: c.direccion, e: 'ajustar' }, { v: c.monto, e: 'plata' },
-          { v: cobTextoForma(c), e: 'ajustar' },
+          { v: todos && !c.forma ? '' : cobTextoForma(c), e: 'ajustar' },
         ]);
       }
-      if (conSubtotales) subtotales(t); else total('Total', t.total);
+      if (todos && conSubtotales) {
+        total('Total a cobrar', t.total);
+        if (t.efectivo || t.transferencia) subtotales(t);
+        vacia();
+        firma();
+      } else if (conSubtotales) subtotales(t); else total('Total', t.total);
       vacia();
+      if (todos) vacia();
     }
   };
 
-  titulo(`Cobros ${corto} ${rango}`, 'titulo');
-  nota(`Cobros contra entrega de ${cliente} · Descargado el ${ahoraTexto()} por ${sesion.nombre}`);
+  titulo(`Cobros ${todos ? 'de todos los clientes' : corto} ${rango}`, 'titulo');
+  nota(`Cobros contra entrega de ${todos ? cobClientes.join(', ') : cliente} · Descargado el ${ahoraTexto()} por ${sesion.nombre}`);
   vacia();
+  if (todos && lista.length) {
+    titulo('RESUMEN POR CLIENTE', 'grupo');
+    for (const cl of cobClientes) {
+      const tc = cobTotales(lista.filter(c => c.cliente === cl));
+      if (tc.n) total(`${cl} (${cobPlural(tc.n, 'entrega')})`, tc.total);
+    }
+    const tg = cobTotales(lista);
+    total(`Total a cobrar (${cobPlural(tg.n, 'entrega')})`, tg.total);
+    vacia();
+  }
 
   bloques(cobPorChofer(lista), true);
   const t = cobTotales(lista);
@@ -454,5 +484,5 @@ function cobDescargarExcel(cliente) {
   const blob = crearXlsx({ nombre: `Cobros ${corto}`, anchos: [17, 17, 15, 24, 44, 13, 17], filas, combinar, horizontal: true });
   const nombre = `Cobros ${corto} ${cobDesde}${cobVariosDias() ? ' al ' + cobHasta : ''}.xlsx`;
   descargarArchivo(blob, nombre);
-  toast(`✓ Excel de ${corto} descargado`);
+  toast(todos ? '✓ Excel de todos los clientes descargado' : `✓ Excel de ${corto} descargado`);
 }
