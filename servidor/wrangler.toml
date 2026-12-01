@@ -23,5 +23,5 @@ VAPID_PUBLICA = "BHJf4v1KDyPFqXjuASYrrwiBxTsKHPlEcdv2Yf8RVRC0n6FdVATeeZmLqcazXQx
 PORTAL_URL = "https://atencionalcliente.planetlog.com.ar/"
 # Cobros: desde qué día de entrega se arrastran los pendientes (el día que se empezó a usar el portal para los cobros).
 # Lo anterior se llevó en papel y no tiene marcas.
-# 2026-12-01: corte de mes, noviembre queda guardado pero no se arrastra.
-COBROS_DESDE = "2026-12-01"
+# Corte de mes: se arranca el 30/11 porque la plata se rinde un día después de la entrega.
+COBROS_DESDE = "2026-11-30"
