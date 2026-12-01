@@ -283,7 +283,7 @@ export async function detallePorDid(env, did) {
 // Para la sección Cobros: los entregados de un cliente y, de cada uno, cuánto
 // había que cobrar y cuándo se entregó.
 
-const ESTADOS_ENTREGADO = ['5', '9', '16'];   // entregado, 2ª visita, punto PickUp
+const ESTADOS_ENTREGADO = ['5', '9'];   // entregado y entregado en 2ª visita (sin punto PickUp)
 const POR_PAGINA = 500;
 const MAX_PAGINAS = 10;
 

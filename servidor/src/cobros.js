@@ -30,10 +30,14 @@ const diaValido = (v) => {
   return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + 'T12:00:00Z')) ? s : '';
 };
 const sumarDias = (dia, n) => new Date(Date.parse(dia + 'T12:00:00Z') + n * DIA_MS).toISOString().slice(0, 10);
-// "29/10/2026 20:48" → "2026-10-29"
+// "29/10/2026 20:48" → "2026-10-29". Lo entregado de madrugada (antes de
+// HORA_CORTE) es de la ruta del día anterior y cuenta para ese día.
+const HORA_CORTE = 6;
 const diaDeFechaAR = (s) => {
-  const m = String(s || '').match(/^(\d{2})\/(\d{2})\/(\d{4})/);
-  return m ? `${m[3]}-${m[2]}-${m[1]}` : '';
+  const m = String(s || '').match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{1,2}):)?/);
+  if (!m) return '';
+  const dia = `${m[3]}-${m[2]}-${m[1]}`;
+  return m[4] !== undefined && Number(m[4]) < HORA_CORTE ? sumarDias(dia, -1) : dia;
 };
 
 function rango(p) {

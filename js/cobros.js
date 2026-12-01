@@ -77,7 +77,8 @@ function abrirVistaSoloCobros() {
 }
 
 async function cargarCobros() {
-  if (!cobDesde) cobDesde = cobHasta = cobHoy();
+  // Abre en ayer: la plata se rinde un día después de la entrega
+  if (!cobDesde) cobDesde = cobHasta = new Date(Date.parse(cobHoy() + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10);
   $('cob-desde').value = cobDesde;
   $('cob-hasta').value = cobHasta;
   await cobListar(true);
