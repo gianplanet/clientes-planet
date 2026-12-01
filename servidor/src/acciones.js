@@ -2,14 +2,15 @@
 //
 // Niveles de acceso:
 //   publica → sin sesión (login, logout)
-//   sesion  → cualquiera con sesión, también los de "solo Cobros"
-//   usuario → cualquier usuario con sesión, menos los de "solo Cobros"
+//   sesion  → cualquiera con sesión, también los de "solo Cobros" o "solo Colectas"
+//   usuario → cualquier usuario con sesión, menos los de un solo módulo
 //   planet  → solo el equipo de Planet
 //   admin   → solo admins de Planet
 //   cobros  → los de "solo Cobros" y la gente de Planet con el permiso (ver auth.js)
+//   colectas → los de "solo Colectas" y la gente de Planet con el permiso
 
 import { ok, err, authErr } from './http.js';
-import { login, logout, usuarioDeSesion, esPlanet, esAdmin, tieneCobros, soloCobros } from './auth.js';
+import { login, logout, usuarioDeSesion, esPlanet, esAdmin, tieneCobros, tieneColectas, soloUnModulo } from './auth.js';
 import { listarConsultas, ultimoCambio, nuevaConsulta, responder, cambiarEstado } from './consultas.js';
 import { metricas } from './metricas.js';
 import { listarNotas, guardarNota, borrarNota } from './notas.js';
@@ -20,6 +21,11 @@ import {
 import { subirImagen } from './imagenes.js';
 import { guardarSuscripcion, borrarSuscripcion, avisarA } from './push.js';
 import { listarCobros, traerCobros, marcarCobro } from './cobros.js';
+import {
+  datosColectas, guardarChofer, guardarPunto, verDia, agregarColecta, quitarColecta, guardarColecta, resumenColectas, filaNueva,
+} from './colectas.js';
+import { traerDeLightdata } from './colectas_lightdata.js';
+import { lightdataColectas } from './lightdata.js';
 
 // Lo que se manda al cargar y en cada actualización: consultas + (para Planet)
 // sus post-its, así se sincronizan si los edita desde otra computadora
@@ -30,7 +36,7 @@ async function paquete(db, me, p) {
 }
 
 function datosUsuario(u) {
-  return { usuario: u.usuario, nombre: u.nombre, team: u.team, cliente: u.cliente, role: u.role, cobros: tieneCobros(u) };
+  return { usuario: u.usuario, nombre: u.nombre, team: u.team, cliente: u.cliente, role: u.role, cobros: tieneCobros(u), colectas: tieneColectas(u) };
 }
 
 const ACCIONES = {
@@ -39,8 +45,8 @@ const ACCIONES = {
     fn: async ({ db, p, ctx }) => {
       const r = await login(db, p, ctx);
       if (r.error) return r.error;
-      // Quien es "solo Cobros" no recibe consultas
-      const datos = soloCobros(r.user) ? {} : await paquete(db, r.user, {});
+      // Quien es de un solo módulo (Cobros o Colectas) no recibe consultas
+      const datos = soloUnModulo(r.user) ? {} : await paquete(db, r.user, {});
       return ok({ token: r.token, user: datosUsuario(r.user), ...datos });
     },
   },
@@ -79,6 +85,28 @@ const ACCIONES = {
   cobros_traer: { acceso: 'cobros', fn: ({ db, env, p }) => traerCobros(db, env, p) },
   cobro_marcar: { acceso: 'cobros', fn: ({ db, me, p }) => marcarCobro(db, me, p) },
 
+  // Colectas
+  col_datos: { acceso: 'colectas', fn: ({ db }) => datosColectas(db) },
+  col_dia: { acceso: 'colectas', fn: ({ db, me, p }) => verDia(db, me, p) },
+  col_agregar: { acceso: 'colectas', fn: ({ db, me, p }) => agregarColecta(db, me, p) },
+  col_quitar: { acceso: 'colectas', fn: ({ db, me, p }) => quitarColecta(db, me, p) },
+  col_guardar: { acceso: 'colectas', fn: ({ db, me, p }) => guardarColecta(db, me, p) },
+  col_punto: { acceso: 'colectas', fn: ({ db, me, p }) => guardarPunto(db, me, p) },
+  col_chofer: { acceso: 'colectas', fn: ({ db, p }) => guardarChofer(db, p) },
+  col_resumen: { acceso: 'colectas', fn: ({ db, p }) => resumenColectas(db, p) },
+  // Completa retiro, paquetes y En planta desde el Informe de Colecta (de a pasos)
+  col_lightdata: {
+    acceso: 'colectas',
+    fn: async ({ db, env, me, p }) => {
+      if (p.paso !== 'planta' && !Number(p.desde)) {
+        const dia = await verDia(db, me, p);   // que el día esté armado antes de completarlo
+        if (!dia.ok) return dia;
+      }
+      const fecha = String(p.fecha || '');
+      return traerDeLightdata(db, await lightdataColectas(env), p, (punto) => filaNueva(db, fecha, punto, 'lightdata'));
+    },
+  },
+
   metricas: { acceso: 'admin', fn: ({ db, p }) => metricas(db, p) },
   usuarios: { acceso: 'admin', fn: ({ db }) => listarUsuarios(db) },
   crear_usuario: { acceso: 'admin', fn: ({ db, p }) => crearUsuario(db, p) },
@@ -91,10 +119,11 @@ const ACCIONES = {
 
 const PERMITIDO = {
   sesion: () => true,
-  usuario: (u) => !soloCobros(u),     // los de "solo Cobros" no tocan consultas, avisos ni fotos
+  usuario: (u) => !soloUnModulo(u),   // los de "solo Cobros" o "solo Colectas" no tocan consultas, avisos ni fotos
   planet: esPlanet,
   admin: esAdmin,
   cobros: tieneCobros,
+  colectas: tieneColectas,
 };
 
 export async function ejecutar(action, p, env, ctx) {

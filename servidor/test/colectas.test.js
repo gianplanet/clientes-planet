@@ -1,0 +1,323 @@
+import { describe, it, expect } from 'vitest';
+import { crearUsuario, entrar, escenario, db } from './ayuda.js';
+import { hoyAR } from '../src/colectas.js';
+
+const LETRAS = 'DLMXJVS';
+const letraDe = (f) => LETRAS[new Date(f + 'T12:00:00Z').getUTCDay()];
+const masDias = (f, n) => new Date(Date.parse(f + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+// Un día hábil (lunes a sábado) de hoy en adelante
+function diaHabil() {
+  let f = hoyAR();
+  while (letraDe(f) === 'D') f = masDias(f, 1);
+  return f;
+}
+
+async function conColectas() {
+  const esc = await escenario();
+  await crearUsuario('carla.colectas', { team: 'colectas', nombre: 'Carla' });
+  await db.prepare("UPDATE usuarios SET cliente = '-' WHERE usuario = 'carla.colectas'").run();
+  await db.prepare("UPDATE usuarios SET colectas = 1 WHERE usuario = 'beto.planet'").run();
+  esc.colectas = await entrar('carla.colectas');
+  return esc;
+}
+
+// Un flete que cobra la colecta y un propio en moto que no
+async function cargarBase(api) {
+  const flete = (await api({ action: 'col_chofer', nombre: 'Alejandro  Polimeni', vehiculo: 'camioneta', flete: true, cobra_colecta: true })).id;
+  const moto = (await api({ action: 'col_chofer', nombre: 'Carlos Rodriguez', vehiculo: 'moto' })).id;
+  const dia = diaHabil();
+  const anika = (await api({
+    action: 'col_punto', cliente: 'Anika Shop', direccion: 'Av San Martin 2159', localidad: 'Paternal',
+    km: 9.6, corte: '13:00', horario: '11:00', llegada: '12:00', dias: 'LMXJVS', chofer_id: flete, costo: 15000,
+  })).id;
+  const nume = (await api({
+    action: 'col_punto', cliente: 'NUME', direccion: 'Av Cabildo 2869', localidad: 'Belgrano',
+    horario: '9:30', dias: letraDe(dia), chofer_id: moto,
+  })).id;
+  // Otro día de la semana: no tiene que aparecer
+  await api({ action: 'col_punto', cliente: 'Flinker', direccion: 'Monasterio 265', dias: letraDe(masDias(dia, 1)) === 'D' ? 'L' : letraDe(masDias(dia, 1)) });
+  return { flete, moto, anika, nume, dia };
+}
+
+describe('colectas: permisos', () => {
+  it('solo entran los de Colectas y la gente de Planet con el permiso', async () => {
+    const { colectas, planet, admin, nume } = await conColectas();
+    expect((await colectas({ action: 'col_datos' })).ok).toBe(true);
+    expect((await planet({ action: 'col_datos' })).ok).toBe(true);
+    expect(await admin({ action: 'col_datos' })).toMatchObject({ ok: false, error: 'No tenés permiso para esta acción' });
+    expect(await nume({ action: 'col_dia' })).toMatchObject({ ok: false });
+    expect(await nume({ action: 'col_punto', cliente: 'X', direccion: 'Y' })).toMatchObject({ ok: false });
+  });
+
+  it('los de "solo Colectas" no ven consultas ni nada más', async () => {
+    const { colectas } = await conColectas();
+    expect(colectas.login.consultas).toBeUndefined();
+    expect(colectas.login.user).toMatchObject({ team: 'colectas', colectas: true, cobros: false });
+    expect(await colectas({ action: 'consultas' })).toMatchObject({ ok: false });
+    expect(await colectas({ action: 'cobros' })).toMatchObject({ ok: false });
+    expect(await colectas({ action: 'usuarios' })).toMatchObject({ ok: false });
+  });
+
+  it('el admin da y saca el permiso desde Usuarios', async () => {
+    const { admin } = await conColectas();
+    expect((await admin({ action: 'editar_usuario', usuario: 'ana.planet', colectas: true })).ok).toBe(true);
+    expect((await admin({ action: 'col_datos' })).ok).toBe(true);
+    const lista = (await admin({ action: 'usuarios' })).usuarios;
+    expect(lista.find((u) => u.usuario === 'ana.planet').colectas).toBe(1);
+    await admin({ action: 'crear_usuario', usuario: 'nueva', nombre: 'Nueva', password: 'x1234567', team: 'colectas', role: 'admin' });
+    const nueva = await db.prepare("SELECT team, role, cliente FROM usuarios WHERE usuario = 'nueva'").first();
+    expect(nueva).toEqual({ team: 'colectas', role: 'user', cliente: '-' });
+  });
+});
+
+describe('colectas: la lista del día', () => {
+  it('se arma sola con los puntos de ese día, su chofer, horario y costo', async () => {
+    const { colectas } = await conColectas();
+    const { dia } = await cargarBase(colectas);
+    const r = await colectas({ action: 'col_dia', fecha: dia });
+    expect(r.colectas.map((c) => [c.cliente, c.horario, c.llegada_prog, c.chofer, c.costo, c.estado])).toEqual([
+      ['NUME', '09:30', '', 'Carlos Rodriguez', 0, 'pendiente'],
+      ['Anika Shop', '11:00', '12:00', 'Alejandro Polimeni', 15000, 'pendiente'],
+    ]);
+  });
+
+  it('se arma una sola vez: lo que se quita no vuelve y lo que se agrega queda', async () => {
+    const { colectas, planet } = await conColectas();
+    const { dia, anika, moto } = await cargarBase(colectas);
+    const [nume] = (await colectas({ action: 'col_dia', fecha: dia })).colectas;
+    expect((await colectas({ action: 'col_quitar', id: nume.id })).ok).toBe(true);
+    expect((await planet({ action: 'col_agregar', fecha: dia, punto_id: anika, chofer_id: moto, horario: '15:00' })).ok).toBe(true);
+    const r = await colectas({ action: 'col_dia', fecha: dia });
+    expect(r.colectas.map((c) => [c.cliente, c.horario, c.chofer, c.costo])).toEqual([
+      ['Anika Shop', '11:00', 'Alejandro Polimeni', 15000],
+      ['Anika Shop', '15:00', 'Carlos Rodriguez', 0],
+    ]);
+  });
+
+  it('los días pasados no se arman (son historial)', async () => {
+    const { colectas } = await conColectas();
+    await cargarBase(colectas);
+    const r = await colectas({ action: 'col_dia', fecha: masDias(hoyAR(), -7) });
+    expect(r.colectas).toEqual([]);
+  });
+
+  it('marcar llegada, no hecha con motivo, y deshacer', async () => {
+    const { colectas } = await conColectas();
+    const { dia } = await cargarBase(colectas);
+    const [nume, anika] = (await colectas({ action: 'col_dia', fecha: dia })).colectas;
+    let r = await colectas({ action: 'col_guardar', id: nume.id, estado: 'hecha', llegada: '9:41', paquetes: 38 });
+    expect(r.colecta).toMatchObject({ estado: 'hecha', llegada: '09:41', paquetes: 38, actualizado_por: 'carla.colectas' });
+    expect(await colectas({ action: 'col_guardar', id: anika.id, estado: 'no' })).toMatchObject({ ok: false, error: 'Falta el motivo' });
+    r = await colectas({ action: 'col_guardar', id: anika.id, estado: 'no', motivo: 'Sin paquetes' });
+    expect(r.colecta).toMatchObject({ estado: 'no', motivo: 'Sin paquetes' });
+    r = await colectas({ action: 'col_guardar', id: nume.id, estado: 'pendiente' });
+    expect(r.colecta).toMatchObject({ estado: 'pendiente', llegada: '' });
+    expect(await colectas({ action: 'col_guardar', id: nume.id, paquetes: -3 })).toMatchObject({ ok: false });
+    expect(await colectas({ action: 'col_guardar', id: nume.id, llegada: '25:00' })).toMatchObject({ ok: false });
+    const { results } = await db.prepare('SELECT campo, antes, despues FROM col_cambios WHERE colecta_id = ? ORDER BY id').bind(nume.id).all();
+    expect(results.map((x) => x.campo)).toEqual(['estado', 'llegada', 'paquetes', 'estado', 'llegada']);
+  });
+
+  it('cambiar de chofer recalcula el costo, salvo que se haya puesto a mano', async () => {
+    const { colectas } = await conColectas();
+    const { dia, moto, flete } = await cargarBase(colectas);
+    const anika = (await colectas({ action: 'col_dia', fecha: dia })).colectas[1];
+    let r = await colectas({ action: 'col_guardar', id: anika.id, chofer_id: moto });
+    expect(r.colecta).toMatchObject({ chofer: 'Carlos Rodriguez', vehiculo: 'moto', costo: 0 });
+    r = await colectas({ action: 'col_guardar', id: anika.id, costo: 9000 });
+    r = await colectas({ action: 'col_guardar', id: anika.id, chofer_id: flete });
+    expect(r.colecta).toMatchObject({ chofer: 'Alejandro Polimeni', costo: 9000 });
+  });
+
+  it('retiró en el cliente y después llegó a la base', async () => {
+    const { colectas } = await conColectas();
+    const { dia } = await cargarBase(colectas);
+    const anika = (await colectas({ action: 'col_dia', fecha: dia })).colectas[1];
+    let r = await colectas({ action: 'col_guardar', id: anika.id, estado: 'retirada', retiro: '11:05' });
+    expect(r.colecta).toMatchObject({ estado: 'retirada', retiro: '11:05', llegada: '' });
+    expect(await colectas({ action: 'col_quitar', id: anika.id })).toMatchObject({ ok: false });
+    r = await colectas({ action: 'col_guardar', id: anika.id, estado: 'hecha', llegada: '12:10' });
+    expect(r.colecta).toMatchObject({ estado: 'hecha', retiro: '11:05', llegada: '12:10', llegada_prog: '12:00' });
+    r = await colectas({ action: 'col_guardar', id: anika.id, estado: 'pendiente' });
+    expect(r.colecta).toMatchObject({ estado: 'pendiente', retiro: '', llegada: '' });
+    expect(await colectas({ action: 'col_guardar', id: anika.id, retiro: '99' })).toMatchObject({ ok: false });
+  });
+
+  it('una colecta hecha no se puede quitar', async () => {
+    const { colectas } = await conColectas();
+    const { dia } = await cargarBase(colectas);
+    const [nume] = (await colectas({ action: 'col_dia', fecha: dia })).colectas;
+    await colectas({ action: 'col_guardar', id: nume.id, estado: 'hecha', llegada: '10:00' });
+    expect(await colectas({ action: 'col_quitar', id: nume.id })).toMatchObject({ ok: false });
+  });
+});
+
+describe('colectas: clientes, choferes y resumen', () => {
+  it('no deja choferes repetidos ni puntos sin dirección', async () => {
+    const { colectas } = await conColectas();
+    await colectas({ action: 'col_chofer', nombre: 'Kevin Cordoba' });
+    expect(await colectas({ action: 'col_chofer', nombre: 'kevin  cordoba ' })).toMatchObject({ ok: false });
+    expect(await colectas({ action: 'col_punto', cliente: 'Happe' })).toMatchObject({ ok: false, error: 'Falta la dirección' });
+  });
+
+  it('un punto dado de baja deja de aparecer en los días nuevos', async () => {
+    const { colectas } = await conColectas();
+    const { dia, nume } = await cargarBase(colectas);
+    const p = (await colectas({ action: 'col_datos' })).puntos.find((x) => x.id === nume);
+    await colectas({ action: 'col_punto', ...p, activo: false });
+    const r = await colectas({ action: 'col_dia', fecha: dia });
+    expect(r.colectas.map((c) => c.cliente)).toEqual(['Anika Shop']);
+  });
+
+  it('el resumen trae las colectas del rango y no acepta rangos enormes', async () => {
+    const { colectas } = await conColectas();
+    const { dia } = await cargarBase(colectas);
+    await colectas({ action: 'col_dia', fecha: dia });
+    const r = await colectas({ action: 'col_resumen', desde: dia, hasta: dia });
+    expect(r.colectas).toHaveLength(2);
+    expect(await colectas({ action: 'col_resumen', desde: '2026-01-01', hasta: '2026-12-31' })).toMatchObject({ ok: false });
+  });
+});
+
+// ── Lightdata (simulado) ───────────────────────────────────
+import { traerDeLightdata, tandas, unirTandas } from '../src/colectas_lightdata.js';
+import { filaNueva } from '../src/colectas.js';
+
+const dmy = (f) => f.split('-').reverse().join('/');
+function lightdataFalso(fecha, { clientes, paquetes, historial }) {
+  return {
+    clientes: async () => clientes,
+    paquetes: async (id) => (paquetes[id] || []).map(([did, h]) => ({ did, fecha_colecta: `${dmy(fecha)} ${h}` })),
+    historial: async (did) => (historial[did] || []).map(([estado, h, quien]) => ({ estado, fecha: `${dmy(fecha)} ${h}`, quien: quien || '' })),
+  };
+}
+async function traerTodo(db, ld, fecha) {
+  let p = { fecha }, r;
+  for (let i = 0; i < 10; i++) {
+    r = await traerDeLightdata(db, ld, p, (punto) => filaNueva(db, fecha, punto, 'lightdata'));
+    if (!r.ok || r.listo) return r;
+    p = { fecha, paso: r.paso, desde: r.desde };
+  }
+  return r;
+}
+
+describe('colectas: completar desde Lightdata', () => {
+  it('separa los paquetes en grupos cuando pasan más de 20 minutos', () => {
+    const f = '2026-11-30';
+    const t = tandas([['1', '11:10'], ['2', '11:05'], ['3', '15:20'], ['4', '11:20'], ['5', '09:00']].map(([did, h]) => ({ did, fecha_colecta: `30/11/2026 ${h}` }))
+      .concat([{ did: 9, fecha_colecta: '29/11/2026 11:00' }]), f);
+    expect(t).toEqual([
+      { retiro: '09:00', paquetes: 1, did: '5' },
+      { retiro: '11:05', paquetes: 3, did: '2' },
+      { retiro: '15:20', paquetes: 1, did: '3' },
+    ]);
+  });
+
+  it('paquetes vueltos a marcar más tarde se suman a la colecta en que se retiraron', () => {
+    const f = '2026-11-30';
+    const ts = [{ retiro: '11:10', paquetes: 250, did: 1 }, { retiro: '13:15', paquetes: 40, did: 2 }, { retiro: '14:52', paquetes: 20, did: 3 }];
+    const hist = [
+      [],
+      [{ estado: 0, fecha: '30/11/2026 13:12' }],    // otra colecta de verdad
+      [{ estado: 0, fecha: '30/11/2026 11:13' }],    // re-marcado: se retiró con la de las 11
+    ];
+    expect([...unirTandas(ts, hist, f)]).toEqual([
+      { retiro: '11:10', paquetes: 270, did: 1 },
+      { retiro: '13:12', paquetes: 40, did: 2 },
+    ]);
+  });
+
+  it('completa retiró, paquetes, En planta y chofer; reparte tandas y agrega la que falta', async () => {
+    const { colectas } = await conColectas();
+    const { dia, moto } = await cargarBase(colectas);
+    await colectas({ action: 'col_dia', fecha: dia });
+    const ld = lightdataFalso(dia, {
+      clientes: [{ idCliente: 7, cliente: 'ANIKA  SHOP', paquetes: 5 }, { idCliente: 8, cliente: 'Nume', paquetes: 2 }, { idCliente: 9, cliente: 'Otro Cliente', paquetes: 1 }],
+      paquetes: { 7: [[101, '11:10'], [102, '11:12'], [103, '16:40'], [104, '16:41'], [105, '16:45']], 8: [[201, '09:41'], [202, '09:42']] },
+      historial: { 101: [[0, '11:10', 'Alejandro Polimeni'], [1, '12:05']], 103: [[0, '16:40', 'Carlos  Rodriguez'], [1, '17:30']], 201: [[0, '09:41', 'Carlos Rodriguez']] },
+    });
+    const r = await traerTodo(db, ld, dia);
+    expect(r.ok).toBe(true);
+    const lista = (await colectas({ action: 'col_dia', fecha: dia })).colectas;
+    const anika = lista.filter((c) => c.cliente === 'Anika Shop');
+    expect(anika.map((c) => [c.horario, c.retiro, c.paquetes, c.llegada, c.estado, c.ld_chofer])).toEqual([
+      ['11:00', '11:10', 2, '12:05', 'hecha', 'Alejandro Polimeni'],
+      ['11:00', '16:40', 3, '17:30', 'hecha', 'Carlos Rodriguez'],   // la segunda tanda no estaba: se agregó
+    ]);
+    const nume = lista.find((c) => c.cliente === 'NUME');
+    expect(nume).toMatchObject({ retiro: '09:41', paquetes: 2, llegada: '', estado: 'retirada', chofer_id: moto, auto: 1 });
+  });
+
+  it('lo que se corrigió a mano no se pisa', async () => {
+    const { colectas } = await conColectas();
+    const { dia } = await cargarBase(colectas);
+    const nume = (await colectas({ action: 'col_dia', fecha: dia })).colectas[0];
+    await colectas({ action: 'col_guardar', id: nume.id, estado: 'retirada', retiro: '09:30', paquetes: 40 });
+    const ld = lightdataFalso(dia, {
+      clientes: [{ idCliente: 8, cliente: 'NUME', paquetes: 2 }],
+      paquetes: { 8: [[201, '09:41'], [202, '09:42']] },
+      historial: { 201: [[0, '09:41', 'Carlos Rodriguez'], [1, '10:20']] },
+    });
+    await traerTodo(db, ld, dia);
+    const c = (await colectas({ action: 'col_dia', fecha: dia })).colectas.find((x) => x.id === nume.id);
+    expect(c).toMatchObject({ retiro: '09:30', paquetes: 40, llegada: '10:20', estado: 'hecha' });
+  });
+
+  it('el chofer lo manda Lightdata, también si figura con otro nombre', async () => {
+    const { colectas } = await conColectas();
+    const { dia, flete } = await cargarBase(colectas);
+    const ch = (await colectas({ action: 'col_datos' })).choferes.find((c) => c.id === flete);
+    await colectas({ action: 'col_chofer', ...ch, lightdata_nombre: 'Alejadro  Polimeni' });
+    await colectas({ action: 'col_dia', fecha: dia });
+    const ld = lightdataFalso(dia, {
+      clientes: [{ idCliente: 8, cliente: 'NUME', paquetes: 1 }],
+      paquetes: { 8: [[201, '09:41']] },
+      historial: { 201: [[0, '09:41', 'Alejadro Polimeni']] },
+    });
+    await traerTodo(db, ld, dia);
+    const nume = (await colectas({ action: 'col_dia', fecha: dia })).colectas.find((c) => c.cliente === 'NUME');
+    expect(nume).toMatchObject({ chofer_id: flete, chofer: 'Alejandro Polimeni', vehiculo: 'camioneta', ld_chofer: 'Alejadro Polimeni' });
+  });
+
+  it('lo llevado a JM va a la colecta de JM (una por pasada); lo que buscan los de Punto Alas no cuenta', async () => {
+    const { colectas } = await conColectas();
+    const { dia, flete } = await cargarBase(colectas);
+    await colectas({ action: 'col_chofer', nombre: 'Mensajeria JM', vehiculo: 'camioneta', externa: 1 });
+    await colectas({ action: 'col_chofer', nombre: 'Punto Alas', vehiculo: 'moto', externa: 2 });
+    await colectas({ action: 'col_punto', cliente: 'Mensajeria JM', direccion: 'Guemes 3615', dias: 'LMXJVS', chofer_id: flete, horario: '14:30' });
+    await colectas({ action: 'col_dia', fecha: dia });
+    const ld = lightdataFalso(dia, {
+      clientes: [{ idCliente: 7, cliente: 'Anika Shop', paquetes: 13 }, { idCliente: 8, cliente: 'NUME', paquetes: 4 }],
+      paquetes: {
+        7: [[101, '11:10'], [102, '11:12'], [103, '14:52'], [104, '15:42'], [105, '16:20']],
+        8: [[201, '14:50'], [202, '14:51'], [203, '14:51'], [204, '16:30']],
+      },
+      historial: {
+        101: [[0, '11:08', 'Alejandro Polimeni'], [1, '12:05']],
+        103: [[0, '14:49', 'Mensajeria  JM']],
+        104: [[0, '15:38', 'Mensajeria JM']],
+        105: [[0, '16:18', 'Punto Alas']],
+        201: [[0, '14:48', 'Mensajeria JM']],
+        204: [[0, '16:28', 'Punto Alas']],
+      },
+    });
+    await traerTodo(db, ld, dia);
+    const lista = (await colectas({ action: 'col_dia', fecha: dia })).colectas;
+    expect(lista.filter((c) => c.cliente === 'Anika Shop').map((c) => [c.retiro, c.paquetes, c.llegada])).toEqual([['11:08', 2, '12:05']]);
+    expect(lista.find((c) => c.cliente === 'NUME')).toMatchObject({ retiro: '', paquetes: null, estado: 'pendiente', chofer: 'Carlos Rodriguez' });
+    // JM: una pasada a las 14:48 (1 de Anika + 3 de NUME) y otra a las 15:38 (1 de Anika)
+    const jm = lista.filter((c) => c.cliente === 'Mensajeria JM');
+    expect(jm.map((c) => [c.retiro, c.paquetes, c.estado, c.chofer])).toEqual([
+      ['14:48', 4, 'hecha', 'Alejandro Polimeni'],
+      ['15:38', 1, 'hecha', 'Alejandro Polimeni'],
+    ]);
+  });
+
+  it('si Lightdata no contesta, avisa sin romper', async () => {
+    const { colectas } = await conColectas();
+    const { dia } = await cargarBase(colectas);
+    const ld = { clientes: async () => { throw new Error('caído'); } };
+    const r = await traerDeLightdata(db, ld, { fecha: dia }, () => null);
+    expect(r).toMatchObject({ ok: false });
+  });
+});

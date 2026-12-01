@@ -10,6 +10,9 @@ let datosMostrados = false;   // ya hay consultas en pantalla (del cache o del s
 const esPlanet = () => !!sesion && sesion.team === 'planet';
 // "Solo Cobros": entra directo a Cobros, sin consultas, avisos ni notas
 const soloCobros = () => !!sesion && sesion.team === 'cobros';
+// "Solo Colectas": lo mismo, directo a Colectas
+const soloColectas = () => !!sesion && sesion.team === 'colectas';
+const soloUnModulo = () => soloCobros() || soloColectas();
 
 // ── DATOS ──
 // Cada consulta llega con sus mensajes. Acá se le agregan dos datos que se
@@ -202,7 +205,7 @@ function estaOcupado() {
 }
 
 async function revisarNovedades() {
-  if (!sesion || soloCobros() || document.hidden || estaOcupado()) return;
+  if (!sesion || soloUnModulo() || document.hidden || estaOcupado()) return;
   if (Date.now() - _ultimaCargaCompleta > RECARGAR_TODO_CADA_MS) await cargarTodo();
   else await refrescar();
 }
@@ -247,7 +250,7 @@ async function entrar() {
   sesion = Object.assign({}, res.user, { token: res.token });
   local.guardar('planet_user', sesion);
   abrirVista();
-  if (soloCobros()) return;   // no tiene consultas ni avisos
+  if (soloUnModulo()) return;   // no tiene consultas ni avisos
   renovarAvisos();
   pedirResumenDeTurno(true);
   usarPaquete(res);
@@ -304,9 +307,10 @@ function olvidarPantalla() {
   openCards.clear();
 }
 
-// Arma la pantalla que corresponde (solo Cobros, Planet o cliente)
+// Arma la pantalla que corresponde (solo Cobros, solo Colectas, Planet o cliente)
 function abrirVista() {
   if (soloCobros()) abrirVistaSoloCobros();
+  else if (soloColectas()) abrirVistaSoloColectas();
   else if (esPlanet()) abrirVistaPlanet(); else abrirVistaCliente();
 }
 
@@ -321,7 +325,7 @@ async function actualizarPermisos() {
   local.guardar('planet_user', sesion);
   // Cambió de equipo: la pantalla es otra, se arma de cero
   if (sesion.team !== equipoAntes) { location.reload(); return; }
-  if (esPlanet()) mostrarBotonCobros();
+  if (esPlanet()) { mostrarBotonCobros(); mostrarBotonColectas(); }
 }
 
 // Al abrir el portal: si quedó una sesión guardada, entra directo mostrando
@@ -332,7 +336,7 @@ function entrarConSesionGuardada() {
   sesion = guardada;
   abrirVista();
   actualizarPermisos();
-  if (soloCobros()) return;
+  if (soloUnModulo()) return;
   renovarAvisos();
   pedirResumenDeTurno(false);
   const cache = local.leer(claveCache());

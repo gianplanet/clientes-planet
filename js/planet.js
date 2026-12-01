@@ -14,10 +14,11 @@ function abrirVistaPlanet() {
   $('planet-role').textContent = 'Planet · ' + (sesion.role === 'admin' ? 'Admin' : 'Usuario');
   $('planet-avatar').textContent = (sesion.nombre || '?')[0];
   $('planet-avatar').style.background = avatarColor(sesion.nombre);
-  $('screen-planet').classList.remove('solo-cobros');   // por si antes entró alguien de "solo Cobros"
+  $('screen-planet').classList.remove('solo-cobros', 'solo-colectas');   // por si antes entró alguien de un solo módulo
   // Métricas, Clientes y Usuarios son cosa de admins
   ['admin-sep', 'metricas-btn', 'admin-clientes-btn', 'admin-btn'].forEach(id => { $(id).hidden = sesion.role !== 'admin'; });
   mostrarBotonCobros();
+  mostrarBotonColectas();
   mostrarPantalla('screen-planet');
   acomodarIndicadores();
   if (!notasData.length) setNotas(local.leer(claveNotas()) || []);
@@ -419,6 +420,7 @@ function irA(id) {
   if (id === 'planet-clientes') cargarClientes();
   if (id === 'planet-metricas') cargarMetricas();
   if (id === 'planet-cobros') cargarCobros();
+  if (id === 'planet-colectas') cargarColectas();
 }
 
 // Cobros: solo quien tiene el permiso. Si se lo sacaron estando adentro, vuelve a Consultas.

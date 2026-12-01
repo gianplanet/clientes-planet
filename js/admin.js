@@ -55,7 +55,8 @@ function pintarUsuarios() {
   const coincide = u => !q || normalizar([u.usuario, u.nombre, u.cliente].join(' ')).includes(q);
   const dePlanet = usuariosCargados.filter(u => u.team === 'planet');
   const deCobros = usuariosCargados.filter(u => u.team === 'cobros');
-  const deClientes = usuariosCargados.filter(u => u.team !== 'planet' && u.team !== 'cobros');
+  const deColectas = usuariosCargados.filter(u => u.team === 'colectas');
+  const deClientes = usuariosCargados.filter(u => u.team === 'cliente');
 
   // Todas las empresas: las que tienen usuarios y las registradas que no tienen ninguno
   const empresas = [...new Set(deClientes.map(u => u.cliente || '-')
@@ -66,6 +67,7 @@ function pintarUsuarios() {
 
   const grupos = [grupoUsuarios('planet', 'Equipo Planet', dePlanet, coincide)]
     .concat(deCobros.length ? [grupoUsuarios('cobros', 'Solo Cobros', deCobros, coincide)] : [])
+    .concat(deColectas.length ? [grupoUsuarios('colectas', 'Solo Colectas', deColectas, coincide)] : [])
     .concat(empresas.map(n => grupoUsuarios(n, n, deClientes.filter(u => (u.cliente || '-') === n), coincide)));
   const sinEmpresa = deClientes.filter(u => !u.cliente || u.cliente === '-');
   if (sinEmpresa.length) grupos.push(grupoUsuarios('-', 'Sin empresa', sinEmpresa, coincide));
@@ -117,6 +119,8 @@ function filaUsuario(u) {
       </div>
       ${u.team === 'cobros' ? '<span class="etiqueta cobros">Solo Cobros</span>'
         : u.team === 'planet' && Number(u.cobros) === 1 ? '<span class="etiqueta cobros">Cobros</span>' : ''}
+      ${u.team === 'colectas' ? '<span class="etiqueta colectas">Solo Colectas</span>'
+        : u.team === 'planet' && Number(u.colectas) === 1 ? '<span class="etiqueta colectas">Colectas</span>' : ''}
       ${u.role === 'admin' ? '<span class="etiqueta admin">Admin</span>' : ''}
       <div class="fila-acciones">
         <button class="btn-chico" onclick="editarUsuario(${jsArg(u.usuario)})">Editar</button>
@@ -134,8 +138,8 @@ function filaEditandoUsuario(u) {
       <div class="admin-grid">
         <div class="field"><label>Nombre</label><input type="text" id="eu-nombre" value="${esc(u.nombre)}"></div>
         <div class="field"><label>Equipo</label>
-          <select id="eu-team" onchange="$('eu-cliente-wrap').hidden = this.value !== 'cliente'; $('eu-turno-wrap').hidden = $('eu-cobros-wrap').hidden = this.value !== 'planet'; $('eu-role-wrap').hidden = this.value === 'cobros'">
-            ${opcion('planet', 'Planet', u.team)}${opcion('cliente', 'Cliente', u.team)}${opcion('cobros', 'Solo Cobros', u.team)}
+          <select id="eu-team" onchange="$('eu-cliente-wrap').hidden = this.value !== 'cliente'; $('eu-turno-wrap').hidden = $('eu-cobros-wrap').hidden = this.value !== 'planet'; $('eu-role-wrap').hidden = this.value === 'cobros' || this.value === 'colectas'">
+            ${opcion('planet', 'Planet', u.team)}${opcion('cliente', 'Cliente', u.team)}${opcion('cobros', 'Solo Cobros', u.team)}${opcion('colectas', 'Solo Colectas', u.team)}
           </select>
         </div>
         <div class="field" id="eu-cliente-wrap"${u.team === 'cliente' ? '' : ' hidden'}><label>Empresa</label>
@@ -153,8 +157,10 @@ function filaEditandoUsuario(u) {
         <div class="field" id="eu-cobros-wrap"${u.team === 'planet' ? '' : ' hidden'}><label>Permisos</label>
           <label class="check-fila"><input type="checkbox" id="eu-cobros"${Number(u.cobros) === 1 ? ' checked' : ''}>
             Ve <b>Cobros</b> <span class="field-hint">(cobros contra entrega)</span></label>
+          <label class="check-fila"><input type="checkbox" id="eu-colectas"${Number(u.colectas) === 1 ? ' checked' : ''}>
+            Ve <b>Colectas</b> <span class="field-hint">(colectas del día, clientes y choferes)</span></label>
         </div>
-        <div class="field" id="eu-role-wrap"${u.team === 'cobros' ? ' hidden' : ''}><label>Rol</label>
+        <div class="field" id="eu-role-wrap"${u.team === 'cobros' || u.team === 'colectas' ? ' hidden' : ''}><label>Rol</label>
           <select id="eu-role">${opcion('user', 'Usuario', u.role)}${opcion('admin', 'Admin', u.role)}</select>
         </div>
         <div class="field"><label>Nueva contraseña</label>
@@ -177,9 +183,10 @@ function editarUsuario(usuario) {
 function nuevoUsuarioEn(clave) {
   const form = $('new-user-form');
   form.hidden = false;
-  $('nu-team').value = clave === 'planet' || clave === 'cobros' ? clave : 'cliente';
+  const equipo = ['planet', 'cobros', 'colectas'].includes(clave);
+  $('nu-team').value = equipo ? clave : 'cliente';
   mostrarCampoEmpresa();
-  if (clave !== 'planet' && clave !== 'cobros') $('nu-empresa').value = clave;
+  if (!equipo) $('nu-empresa').value = clave;
   form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   $('nu-user').focus();
 }
@@ -197,13 +204,14 @@ async function guardarUsuario(usuario, btn) {
     params.turno_desde = $('eu-turno-desde').value.trim();
     params.turno_hasta = $('eu-turno-hasta').value.trim();
     params.cobros = $('eu-cobros').checked;
+    params.colectas = $('eu-colectas').checked;
   }
   const listo = ocupado(btn, 'Guardando...');
   const res = await api(params);
   listo();
   if (!res.ok) return toast('Error: ' + (res.error || 'No se pudo actualizar'));
   toast('✓ Usuario actualizado');
-  if (usuario === sesion.usuario) actualizarPermisos();   // por si se dio (o sacó) Cobros a sí mismo
+  if (usuario === sesion.usuario) actualizarPermisos();   // por si se dio (o sacó) Cobros o Colectas a sí mismo
   usuarioEditando = null;
   cargarUsuarios();   // lo volvemos a pedir: así se ve guardado lo que guardó el servidor
 }

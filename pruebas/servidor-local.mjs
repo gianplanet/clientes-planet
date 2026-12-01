@@ -28,6 +28,7 @@ export const USUARIOS = [
   ['nico.nume', 'Nico', 'cliente', 'NUME', 'user'],
   ['gabi.getbox', 'Gabi', 'cliente', 'GETBOX', 'user'],
   ['dani.dangelo', 'Dani', 'cliente', "D'Angelo", 'user'],
+  ['carla.colectas', 'Carla', 'colectas', '-', 'user'],
 ];
 export const CLAVE = 'clave123';
 

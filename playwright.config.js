@@ -8,7 +8,7 @@
 // en esta computadora. Lo propio de Safari hay que mirarlo en un iPhone de verdad.
 import { defineConfig, devices } from '@playwright/test';
 
-const ESCRITORIO = ['portal.spec.js', 'torpe.spec.js'];
+const ESCRITORIO = ['portal.spec.js', 'torpe.spec.js', 'colectas.spec.js'];
 const CELULAR = ['celular.spec.js'];
 
 export default defineConfig({

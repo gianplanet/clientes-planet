@@ -359,3 +359,57 @@ export async function datosDeCobro(cookie, did) {
     destinatario: String(h.destination_receiver_name || '').trim(),
   };
 }
+
+// ── COLECTAS ───────────────────────────────────────────────
+// El "Informe de Colecta" del panel: qué clientes tuvieron colecta en un día
+// (y cuántos paquetes), y la hora de colecta de cada paquete. Más el historial
+// de un envío, de donde sale cuándo se puso "En planta" y quién lo retiró.
+// Devuelve un objeto con las tres consultas, ya con la sesión resuelta.
+async function pedirInformeColecta(cookie, params) {
+  const r = await fetch(BASE + '/modules/informes/colecta/procesar.php', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'Cookie': cookie },
+    body: new URLSearchParams(params).toString(),
+  });
+  const txt = await r.text();
+  if (r.status !== 200 || !txt) return { _fallo: true };
+  try { return JSON.parse(txt); } catch { return { _fallo: true }; }
+}
+
+export async function lightdataColectas(env) {
+  let cookie = null;   // se entra recién en el primer pedido (adentro del try de quien llama)
+  // Si la sesión se venció, se vuelve a entrar una vez
+  async function informe(params) {
+    if (!cookie) cookie = await cookieVigente(env, false);
+    let d = await pedirInformeColecta(cookie, params);
+    if (d._fallo || d.estado === false) {
+      cookie = await cookieVigente(env, true);
+      d = await pedirInformeColecta(cookie, params);
+    }
+    if (d._fallo || d.estado === false) throw new Error('Lightdata no contestó el informe de colecta');
+    return d.datos;
+  }
+  return {
+    // [{ idCliente, cliente, paquetes }]
+    async clientes(fecha) {
+      const f = fechaPanel(fecha);
+      const datos = await informe({ operador: 'getdatacliente', fdesde: f, fhasta: f });
+      return (Array.isArray(datos) ? datos : Object.values(datos || {}))
+        .filter((c) => !Number(c.userElim))
+        .map((c) => ({ idCliente: Number(c.idCliente), cliente: String(c.cliente || ''), paquetes: Number(c.valorColecta) || 0 }));
+    },
+    // [{ did, fecha_colecta: "30/11/2026 14:23" }]
+    async paquetes(idCliente, fecha) {
+      const f = fechaPanel(fecha);
+      const datos = await informe({ operador: 'getdetallecliente', idCliente, fdesde: f, fhasta: f });
+      const grupo = datos && (datos[idCliente] || Object.values(datos)[0]);
+      return ((grupo && grupo.envios2) || []).map((e) => ({ did: Number(e.did), fecha_colecta: String(e.fecha_colecta || '') }));
+    },
+    // [{ estado: 0, fecha: "30/11/2026 13:29", quien: "..." }]
+    async historial(did) {
+      if (!cookie) cookie = await cookieVigente(env, false);
+      const det = await pedirDetalle(cookie, did).catch(() => null);
+      return ((det && det.historial) || []).map((h) => ({ estado: Number(h.estado), fecha: String(h.fecha || ''), quien: String(h.quien || '') }));
+    },
+  };
+}

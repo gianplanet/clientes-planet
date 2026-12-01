@@ -7,7 +7,7 @@ describe('login', () => {
     const r = await llamar({ action: 'login', usuario: '  Nico.NUME ', password: ' clave123 ' });
     expect(r.ok).toBe(true);
     expect(r.token).toMatch(/^[0-9a-f-]{60,}$/);
-    expect(r.user).toEqual({ usuario: 'nico.nume', nombre: 'Nico', team: 'cliente', cliente: 'NUME', role: 'user', cobros: false });
+    expect(r.user).toEqual({ usuario: 'nico.nume', nombre: 'Nico', team: 'cliente', cliente: 'NUME', role: 'user', cobros: false, colectas: false });
     expect(r.consultas).toEqual([]);
     expect(r.notas).toBeUndefined();   // los post-its son solo de Planet
   });

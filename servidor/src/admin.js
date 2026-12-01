@@ -4,15 +4,16 @@ import { ok, err } from './http.js';
 import { hashPassword, borrarSesionesDe } from './auth.js';
 import { ahoraAR, texto, idValido, esVerdadero } from './util.js';
 
-// 'cobros' = solo ve la sección Cobros (sin empresa, sin turno, nunca admin)
-const EQUIPOS = ['planet', 'cliente', 'cobros'];
+// 'cobros' / 'colectas' = solo ve esa sección (sin empresa, sin turno, nunca admin)
+const EQUIPOS = ['planet', 'cliente', 'cobros', 'colectas'];
+const UN_MODULO = ['cobros', 'colectas'];
 const ROLES = ['user', 'admin'];
 const CAMPOS_CLIENTE = ['nombre', 'contacto', 'telefono', 'email', 'direccion', 'notas'];
 
 // ── USUARIOS ───────────────────────────────────────────────
 export async function listarUsuarios(db) {
   const { results } = await db.prepare(
-    'SELECT usuario, nombre, team, cliente, role, turno_desde, turno_hasta, cobros FROM usuarios ORDER BY usuario'
+    'SELECT usuario, nombre, team, cliente, role, turno_desde, turno_hasta, cobros, colectas FROM usuarios ORDER BY usuario'
   ).all();
   return ok({ usuarios: results });
 }
@@ -34,7 +35,7 @@ export async function crearUsuario(db, p) {
   const nombre = texto(p.nombre, 100);
   const password = texto(p.password, 200);
   const team = EQUIPOS.includes(p.team) ? p.team : 'cliente';
-  const role = team !== 'cobros' && ROLES.includes(p.role) ? p.role : 'user';
+  const role = !UN_MODULO.includes(team) && ROLES.includes(p.role) ? p.role : 'user';
   const cliente = team === 'cliente' ? texto(p.cliente, 100) : '-';
   if (!usuario || !nombre || !password) return err('Faltan campos');
   if (team === 'cliente' && (!cliente || cliente === '-')) return err('Falta la empresa del cliente');
@@ -56,18 +57,21 @@ export async function editarUsuario(db, me, p) {
   if (texto(p.nombre, 100)) cambios.nombre = texto(p.nombre, 100);
   if (EQUIPOS.includes(p.team)) cambios.team = p.team;
   if (ROLES.includes(p.role)) cambios.role = p.role;
-  if (cambios.team === 'planet' || cambios.team === 'cobros') cambios.cliente = '-';
+  if (cambios.team === 'planet' || UN_MODULO.includes(cambios.team)) cambios.cliente = '-';
   else if (texto(p.cliente, 100)) cambios.cliente = texto(p.cliente, 100);
-  if (cambios.team === 'cobros') cambios.role = 'user';
+  if (UN_MODULO.includes(cambios.team)) cambios.role = 'user';
   const password = texto(p.password, 200);
   if (password) cambios.password_hash = await hashPassword(password);
-  // Turno (para las métricas por persona) y permiso de Cobros: solo para Planet
-  // (a "solo Cobros" el permiso le viene por el equipo)
-  if (cambios.team === 'cliente' || cambios.team === 'cobros') { cambios.turno_desde = null; cambios.turno_hasta = null; cambios.cobros = 0; }
+  // Turno (para las métricas por persona) y permisos de Cobros y Colectas: solo para Planet
+  // (a "solo Cobros" / "solo Colectas" el permiso le viene por el equipo)
+  if (cambios.team === 'cliente' || UN_MODULO.includes(cambios.team)) {
+    cambios.turno_desde = null; cambios.turno_hasta = null; cambios.cobros = 0; cambios.colectas = 0;
+  }
   else {
     if (p.turno_desde !== undefined) cambios.turno_desde = horaTurno(p.turno_desde);
     if (p.turno_hasta !== undefined) cambios.turno_hasta = horaTurno(p.turno_hasta);
     if (p.cobros !== undefined) cambios.cobros = esVerdadero(p.cobros) ? 1 : 0;
+    if (p.colectas !== undefined) cambios.colectas = esVerdadero(p.colectas) ? 1 : 0;
   }
 
   const final = { ...actual, ...cambios };

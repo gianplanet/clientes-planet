@@ -20,6 +20,11 @@ export const esAdmin = (u) => esPlanet(u) && u.role === 'admin';
 export const soloCobros = (u) => !!u && u.team === 'cobros';
 // Cobros contra entrega: los de "solo Cobros" y la gente de Planet con el permiso marcado
 export const tieneCobros = (u) => soloCobros(u) || (esPlanet(u) && Number(u.cobros) === 1);
+// Equipo 'colectas': solo ve Colectas
+export const soloColectas = (u) => !!u && u.team === 'colectas';
+export const tieneColectas = (u) => soloColectas(u) || (esPlanet(u) && Number(u.colectas) === 1);
+// Los de un solo módulo (Cobros o Colectas) no tocan consultas, avisos ni fotos
+export const soloUnModulo = (u) => soloCobros(u) || soloColectas(u);
 
 // ── CONTRASEÑAS ────────────────────────────────────────────
 // Se guarda solo un resumen irreversible (PBKDF2-SHA256):
