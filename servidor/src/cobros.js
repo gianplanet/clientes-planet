@@ -12,7 +12,7 @@ import { texto, idValido, esVerdadero, DIA_MS } from './util.js';
 import { entregadosDe, datosDeCobro, cookieLightdata } from './lightdata.js';
 
 // Clientes con cobro, tal cual se llaman en Lightdata
-export const CLIENTES_COBRO = ['HAPPE', 'Tienda Directa.ar'];
+export const CLIENTES_COBRO = ['HAPPE', 'Tienda Directa.ar', 'BigOutlet'];
 // 'debe' = se revisó y quedó sin pagar (o el chofer no lo rindió): se arrastra a los días siguientes
 // 'mixto' = parte en efectivo y parte por transferencia (pago_efectivo + pago_transferencia);
 //           si no llegan al monto, lo que falta cuenta como debe y también se arrastra
