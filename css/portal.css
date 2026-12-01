@@ -1126,7 +1126,10 @@ body {
 #screen-planet.solo-cobros .topbar-actions > :not(.btn-salir),
 #screen-planet.solo-colectas .sidebar,
 #screen-planet.solo-colectas .notas-capa,
-#screen-planet.solo-colectas .topbar-actions > :not(.btn-salir) { display: none !important; }
+#screen-planet.solo-colectas .topbar-actions > :not(.btn-salir),
+#screen-planet.solo-chofer .sidebar,
+#screen-planet.solo-chofer .notas-capa,
+#screen-planet.solo-chofer .topbar-actions > :not(.btn-salir) { display: none !important; }
 
 /* Pago mixto: parte en efectivo y parte por transferencia */
 .cob-forma.mixto.activo { background: var(--purple); color: #fff; }
@@ -1247,3 +1250,52 @@ body {
   .col-ocultar { display: none; }
   .col-form { grid-template-columns: 1fr; }
 }
+
+/* Colectas: lo que hace el chofer, acceso y mapa */
+.col-visto { color: var(--info-text); white-space: nowrap; }
+.col-problema { font-size: 12px; color: var(--danger-text); background: var(--danger-bg); border-radius: var(--radius-sm); padding: 3px 8px; margin: 3px 0; display: inline-block; }
+.col-acceso { font-family: ui-monospace, monospace; font-size: 12px; }
+.col-mapa-caja { display: grid; grid-template-columns: 1fr 260px; gap: 10px; }
+#col-mapa { height: 560px; border-radius: var(--radius); border: 1px solid var(--card-border); z-index: 0; }
+#col-mapa-lista { max-height: 560px; overflow: auto; display: grid; gap: 6px; align-content: start; }
+.col-mapa-item { display: flex; gap: 8px; align-items: center; text-align: left; background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius-sm); padding: 8px 10px; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; }
+.col-mapa-item small { display: block; color: var(--text-muted); font-size: 12px; }
+.col-mapa-punto { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+@media (max-width: 800px) { .col-mapa-caja { grid-template-columns: 1fr; } #col-mapa { height: 380px; } }
+
+/* Perfil del chofer (celular) */
+#screen-planet.solo-chofer .main-content { max-width: 640px; margin: 0 auto; padding: 12px; }
+.chf-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.chf-top h2 { margin: 0; font-size: 22px; color: var(--text); }
+.chf-resumen { font-size: 13px; color: var(--text-secondary); }
+.chf-ubic { font-size: 12px; color: var(--text-secondary); background: var(--surface); border-radius: var(--radius-sm); padding: 7px 10px; margin-bottom: 10px; display: flex; gap: 6px; align-items: center; }
+.chf-ubic.denegada, .chf-ubic.no { background: var(--warning-bg); color: var(--warning-text); }
+.chf-punto { width: 9px; height: 9px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 3px var(--success-bg); }
+.chf-tarjeta { background: var(--card); border: 1px solid var(--card-border); border-left: 5px solid var(--primary); border-radius: var(--radius); padding: 12px; margin-bottom: 10px; }
+.chf-tarjeta.retirada { border-left-color: var(--info); }
+.chf-tarjeta.hecha { border-left-color: var(--success); opacity: .8; }
+.chf-tarjeta.no { border-left-color: var(--danger); opacity: .7; }
+.chf-cab { display: flex; gap: 12px; }
+.chf-hora { font-size: 22px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; min-width: 62px; }
+.chf-cli { font-size: 14px; color: var(--text-secondary); min-width: 0; }
+.chf-cli b { font-size: 17px; color: var(--text); }
+.chf-meta { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.chf-obs { font-size: 13px; margin-top: 4px; color: var(--text); }
+.chf-problema { font-size: 12px; margin-top: 4px; color: var(--danger-text); }
+.chf-pie { margin: 8px 0; }
+.chf-estado { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 99px; background: var(--surface); color: var(--text-secondary); }
+.chf-estado.camino { background: var(--info-bg); color: var(--info-text); }
+.chf-estado.ok { background: var(--success-bg); color: var(--success-text); }
+.chf-estado.no { background: var(--danger-bg); color: var(--danger-text); }
+.chf-acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.chf-boton { display: inline-flex; align-items: center; justify-content: center; font: inherit; font-size: 15px; font-weight: 600; border-radius: var(--radius); padding: 11px 16px; border: 0; cursor: pointer; text-decoration: none; flex: 1; min-width: 130px; }
+.chf-boton.mapa { background: var(--surface); color: var(--text); border: 1px solid var(--card-border); }
+.chf-boton.retiro { background: var(--primary); color: #fff; }
+.chf-boton.base { background: var(--success); color: #fff; }
+.chf-boton.avisos { width: 100%; background: var(--warning-bg); color: var(--warning-text); margin-bottom: 10px; font-size: 13px; }
+.chf-acciones .btn-chico { padding: 10px 12px; }
+.chf-rapidos { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+
+.col-mapa-deposito { font-size: 22px; line-height: 28px; text-align: center; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
+.col-trae { color: var(--info-text) !important; }
+.col-llega { color: var(--success-text) !important; font-weight: 600; }

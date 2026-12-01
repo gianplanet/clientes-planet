@@ -12,7 +12,9 @@ const esPlanet = () => !!sesion && sesion.team === 'planet';
 const soloCobros = () => !!sesion && sesion.team === 'cobros';
 // "Solo Colectas": lo mismo, directo a Colectas
 const soloColectas = () => !!sesion && sesion.team === 'colectas';
-const soloUnModulo = () => soloCobros() || soloColectas();
+// Chofer de colectas: solo sus colectas del día
+const soloChofer = () => !!sesion && sesion.team === 'chofer';
+const soloUnModulo = () => soloCobros() || soloColectas() || soloChofer();
 
 // ── DATOS ──
 // Cada consulta llega con sus mensajes. Acá se le agregan dos datos que se
@@ -250,7 +252,8 @@ async function entrar() {
   sesion = Object.assign({}, res.user, { token: res.token });
   local.guardar('planet_user', sesion);
   abrirVista();
-  if (soloUnModulo()) return;   // no tiene consultas ni avisos
+  if (soloChofer()) renovarAvisos();
+  if (soloUnModulo()) return;   // no tiene consultas
   renovarAvisos();
   pedirResumenDeTurno(true);
   usarPaquete(res);
@@ -311,6 +314,7 @@ function olvidarPantalla() {
 function abrirVista() {
   if (soloCobros()) abrirVistaSoloCobros();
   else if (soloColectas()) abrirVistaSoloColectas();
+  else if (soloChofer()) abrirVistaChofer();
   else if (esPlanet()) abrirVistaPlanet(); else abrirVistaCliente();
 }
 
@@ -336,6 +340,7 @@ function entrarConSesionGuardada() {
   sesion = guardada;
   abrirVista();
   actualizarPermisos();
+  if (soloChofer()) renovarAvisos();
   if (soloUnModulo()) return;
   renovarAvisos();
   pedirResumenDeTurno(false);

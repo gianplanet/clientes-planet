@@ -56,6 +56,7 @@ function pintarUsuarios() {
   const dePlanet = usuariosCargados.filter(u => u.team === 'planet');
   const deCobros = usuariosCargados.filter(u => u.team === 'cobros');
   const deColectas = usuariosCargados.filter(u => u.team === 'colectas');
+  const deChoferes = usuariosCargados.filter(u => u.team === 'chofer');
   const deClientes = usuariosCargados.filter(u => u.team === 'cliente');
 
   // Todas las empresas: las que tienen usuarios y las registradas que no tienen ninguno
@@ -68,6 +69,7 @@ function pintarUsuarios() {
   const grupos = [grupoUsuarios('planet', 'Equipo Planet', dePlanet, coincide)]
     .concat(deCobros.length ? [grupoUsuarios('cobros', 'Solo Cobros', deCobros, coincide)] : [])
     .concat(deColectas.length ? [grupoUsuarios('colectas', 'Solo Colectas', deColectas, coincide)] : [])
+    .concat(deChoferes.length ? [grupoUsuarios('chofer', 'Choferes de colectas (se manejan desde Colectas → Choferes)', deChoferes, coincide)] : [])
     .concat(empresas.map(n => grupoUsuarios(n, n, deClientes.filter(u => (u.cliente || '-') === n), coincide)));
   const sinEmpresa = deClientes.filter(u => !u.cliente || u.cliente === '-');
   if (sinEmpresa.length) grupos.push(grupoUsuarios('-', 'Sin empresa', sinEmpresa, coincide));
@@ -82,7 +84,7 @@ function grupoUsuarios(clave, titulo, usuarios, coincide) {
   const abierto = grupoAbierto(clave);
   const n = usuarios.length;
   const cuenta = n ? `${n} usuario${n === 1 ? '' : 's'}` : 'sin usuarios todavía';
-  const agregar = clave === '-' ? '' :
+  const agregar = clave === '-' || clave === 'chofer' ? '' :
     `<button class="btn-chico grupo-agregar" onclick="event.stopPropagation();nuevoUsuarioEn(${jsArg(clave)})">+ Agregar</button>`;
   return `
     <div class="grupo-usuarios${abierto ? ' abierto' : ''}${n ? '' : ' vacio'}">
@@ -121,9 +123,10 @@ function filaUsuario(u) {
         : u.team === 'planet' && Number(u.cobros) === 1 ? '<span class="etiqueta cobros">Cobros</span>' : ''}
       ${u.team === 'colectas' ? '<span class="etiqueta colectas">Solo Colectas</span>'
         : u.team === 'planet' && Number(u.colectas) === 1 ? '<span class="etiqueta colectas">Colectas</span>' : ''}
+      ${u.team === 'chofer' ? '<span class="etiqueta colectas">Chofer</span>' : ''}
       ${u.role === 'admin' ? '<span class="etiqueta admin">Admin</span>' : ''}
       <div class="fila-acciones">
-        <button class="btn-chico" onclick="editarUsuario(${jsArg(u.usuario)})">Editar</button>
+        ${u.team === 'chofer' ? '' : `<button class="btn-chico" onclick="editarUsuario(${jsArg(u.usuario)})">Editar</button>`}
         <button class="btn-chico peligro" onclick="eliminarUsuario(${jsArg(u.usuario)}, ${jsArg(u.nombre)})">Eliminar</button>
       </div>
     </div>`;

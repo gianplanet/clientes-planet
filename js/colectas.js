@@ -22,6 +22,8 @@ let colTimer = null;
 let colElegido = null;                 // punto elegido en "Agregar colecta"
 let colLdSync = 0;                     // última vez que este día se completó desde Lightdata (ms)
 let colLdTrayendo = false;
+let colAccesos = {};                   // chofer_id → usuario del perfil del chofer
+let colMapa = null, colMapaCapa = null, colMapaTimer = null;
 
 const colHoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
 const colHoraAhora = () => new Date().toLocaleTimeString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -78,7 +80,7 @@ async function cargarColectas() {
 async function colCargarDatos() {
   const res = await api({ action: 'col_datos' });
   if (!res.ok) { toast('Error: ' + (res.error || 'No se pudieron cargar los clientes de colecta')); return; }
-  colChoferes = res.choferes; colPuntos = res.puntos; colTarifas = res.tarifas;
+  colChoferes = res.choferes; colPuntos = res.puntos; colTarifas = res.tarifas; colAccesos = res.accesos || {};
   if (colVistaActual === 'clientes') colPintarPuntos();
   if (colVistaActual === 'choferes') colPintarChoferes();
 }
@@ -91,6 +93,8 @@ function colVista(v) {
   if (v === 'clientes') colPintarPuntos();
   if (v === 'choferes') colPintarChoferes();
   if (v === 'resumen') { if (!$('col-res-desde').value) colAtajoResumen('semana'); else colCargarResumen(); }
+  clearInterval(colMapaTimer);
+  if (v === 'mapa') { colCargarMapa(); colMapaTimer = setInterval(() => { if (!document.hidden && colVistaActual === 'mapa') colCargarMapa(); }, 2 * 60000); }
 }
 
 // ── EL DÍA ──
@@ -235,7 +239,8 @@ function colFilaHtml(c) {
     <div class="col-cli">
       <div><b>${esc(c.cliente)}</b> ${veh}</div>
       <div class="col-dir">${esc(c.direccion)}${c.localidad ? ' · ' + esc(c.localidad) : ''}</div>
-      <div class="col-meta">${c.km != null ? esc(c.km) + ' km · ' : ''}${c.costo ? colPlata(c.costo) : 'sin costo'}${c.obs ? ' · ' + esc(c.obs) : ''}${Number(c.auto) === 1 ? ' · <span class="col-auto" title="Retiró, paquetes y llegada vienen de Lightdata">⚡ Lightdata</span>' : ''}${c.ld_chofer && c.ld_chofer !== c.chofer ? ` · <span class="col-auto" title="Según Lightdata">retiró ${esc(c.ld_chofer)}</span>` : ''}</div>
+      ${c.problema ? `<div class="col-problema">⚠ El chofer avisó: ${esc(c.problema)}</div>` : ''}
+      <div class="col-meta">${c.km != null ? esc(c.km) + ' km · ' : ''}${c.costo ? colPlata(c.costo) : 'sin costo'}${c.obs ? ' · ' + esc(c.obs) : ''}${c.visto_en ? ` · <span class="col-visto" title="El chofer la vio en su celular">👁 ${new Date(c.visto_en).toLocaleTimeString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false })}</span>` : ''}${Number(c.auto) === 1 ? ' · <span class="col-auto" title="Retiró, paquetes y llegada vienen de Lightdata">⚡ Lightdata</span>' : ''}${c.ld_chofer && c.ld_chofer !== c.chofer ? ` · <span class="col-auto" title="Según Lightdata">retiró ${esc(c.ld_chofer)}</span>` : ''}</div>
     </div>
     <div class="col-acc">
       <select class="col-chofer" onchange="colGuardar(${c.id}, { chofer_id: this.value })" aria-label="Chofer">${colOpcionesChofer(c.chofer_id)}</select>
@@ -466,13 +471,14 @@ async function colGuardarPunto(id, btn) {
 // ── CHOFERES ──
 function colPintarChoferes() {
   $('col-choferes').innerHTML = !colChoferes.length ? '<div class="empty-state"><p>Todavía no hay choferes cargados.</p></div>'
-    : `<div class="col-tabla-wrap"><table class="col-tabla"><thead><tr><th>Chofer</th><th>Vehículo</th><th>Tipo</th><th class="col-ocultar">Teléfono</th><th>Cobra la colecta</th><th></th></tr></thead>
+    : `<div class="col-tabla-wrap"><table class="col-tabla"><thead><tr><th>Chofer</th><th>Vehículo</th><th>Tipo</th><th class="col-ocultar">Teléfono</th><th>Cobra la colecta</th><th>Acceso al celular</th><th></th></tr></thead>
     <tbody>${colChoferes.map(c => `<tr class="${c.activo ? '' : 'col-baja'}">
       <td><b>${esc(c.nombre)}</b>${c.activo ? '' : ' <span class="etiqueta">baja</span>'}</td>
       <td><span class="col-tag ${esc(c.vehiculo)}">${esc(COL_VEHICULOS[c.vehiculo] || c.vehiculo)}</span></td>
       <td>${Number(c.externa) === 1 ? '<span class="etiqueta">Logística externa · la llevamos</span>' : Number(c.externa) === 2 ? '<span class="etiqueta">Logística externa · vienen a buscar</span>' : c.flete ? 'Flete' : 'Propio'}</td>
       <td class="col-ocultar">${esc(c.telefono || '—')}</td>
       <td>${c.cobra_colecta ? 'Sí' : 'No'}</td>
+      <td>${Number(c.externa) ? '—' : colAccesos[c.id] ? `<span class="col-acceso">${esc(colAccesos[c.id])}</span> <button class="btn-chico" onclick="colAcceso(${c.id})">Cambiar</button>` : `<button class="btn-chico primario" onclick="colAcceso(${c.id})">Crear acceso</button>`}</td>
       <td><button class="btn-chico" onclick="colEditarChofer(${c.id})">Editar</button></td></tr>`).join('')}</tbody></table></div>`;
   const kms = [...new Set(colTarifas.map(t => t.km_hasta))].sort((a, b) => a - b);
   let antes = 0;
@@ -604,4 +610,152 @@ function colExcel() {
   filas.push([{ v: 'Total', e: 'total' }, ...Array(14).fill({ v: '', e: 'total' }), { v: total, e: 'totalPlata' }, { v: '', e: 'total' }]);
   const blob = crearXlsx({ nombre: 'Colectas', anchos: [11, 22, 28, 16, 6, 7, 8, 8, 9, 9, 11, 14, 22, 11, 9, 11, 30], filas, combinar: ['A1:Q1'], horizontal: true });
   descargarArchivo(blob, `Colectas ${desde} a ${hasta}.xlsx`);
+}
+
+// ── ACCESO DEL CHOFER AL CELULAR ──
+function colClaveNueva() {
+  const letras = 'abcdefghjkmnpqrstuvwxyz23456789';
+  return Array.from(crypto.getRandomValues(new Uint8Array(8)), n => letras[n % letras.length]).join('');
+}
+function colAcceso(id) {
+  const c = colChoferes.find(x => x.id === id);
+  const usuario = colAccesos[id] || normalizar(c.nombre).trim().split(/\s+/).slice(0, 2).join('.');
+  $('modal-col-titulo').textContent = 'Acceso de ' + c.nombre;
+  $('modal-col-cuerpo').innerHTML = `
+    <p class="field-hint" style="margin:-4px 0 12px">Con esto el chofer entra al portal desde el celular y ve solo sus colectas del día (sin costos).
+      ${colAccesos[id] ? 'Si guardás, la clave anterior deja de andar.' : ''}</p>
+    <div class="col-form">
+      <div class="field"><label>Usuario</label><input type="text" id="ca-usuario" value="${esc(usuario)}" autocomplete="off"></div>
+      <div class="field"><label>Clave</label><input type="text" id="ca-clave" value="${colClaveNueva()}" autocomplete="off"></div>
+    </div>
+    <div class="form-actions">
+      ${colAccesos[id] ? `<button class="btn-chico peligro" onclick="colQuitarAcceso(${id}, this)">Quitar acceso</button><span class="col-espacio"></span>` : ''}
+      <button class="btn-chico" onclick="cerrarModal('modal-col')">Cancelar</button>
+      <button class="btn-chico primario" onclick="colGuardarAcceso(${id}, this)">Guardar</button>
+    </div>`;
+  abrirModal('modal-col');
+}
+async function colGuardarAcceso(id, btn) {
+  const usuario = $('ca-usuario').value.trim(), clave = $('ca-clave').value.trim();
+  const listo = ocupado(btn, 'Guardando...');
+  const res = await api({ action: 'col_acceso', chofer_id: id, usuario, password: clave });
+  listo();
+  if (!res.ok) return toast('Error: ' + (res.error || 'No se pudo crear'));
+  colAccesos[id] = res.usuario;
+  const c = colChoferes.find(x => x.id === id);
+  const texto = `Hola ${c.nombre.split(' ')[0]}! Desde ahora tus colectas las ves en el celular:\n${location.origin}${location.pathname}\nUsuario: ${res.usuario}\nClave: ${clave}\nAgregalo a la pantalla de inicio y activá los avisos.`;
+  $('modal-col-titulo').textContent = '✓ Acceso listo';
+  $('modal-col-cuerpo').innerHTML = `
+    <p>Mandale esto a ${esc(c.nombre)}:</p>
+    <textarea id="ca-mensaje" readonly style="width:100%;min-height:130px">${esc(texto)}</textarea>
+    <div class="form-actions">
+      <a class="btn-chico" href="https://wa.me/${esc((c.telefono || '').replace(/\D/g, ''))}?text=${encodeURIComponent(texto)}" target="_blank" rel="noopener">Abrir WhatsApp</a>
+      <button class="btn-chico" onclick="navigator.clipboard.writeText($('ca-mensaje').value).then(() => toast('✓ Copiado'))">Copiar</button>
+      <button class="btn-chico primario" onclick="cerrarModal('modal-col')">Listo</button>
+    </div>`;
+  colPintarChoferes();
+}
+async function colQuitarAcceso(id, btn) {
+  if (!confirm('¿Quitarle el acceso al celular? Deja de poder entrar.')) return;
+  const listo = ocupado(btn, 'Quitando...');
+  const res = await api({ action: 'col_quitar_acceso', chofer_id: id });
+  listo();
+  if (!res.ok) return toast('Error: ' + (res.error || 'No se pudo quitar'));
+  delete colAccesos[id];
+  cerrarModal('modal-col');
+  colPintarChoferes();
+}
+
+// ── MAPA ──
+// Leaflet + OpenStreetMap (gratis). Se carga recién al abrir la pestaña.
+let colLeaflet = null;
+function colCargarLeaflet() {
+  if (colLeaflet) return colLeaflet;
+  colLeaflet = new Promise((ok, mal) => {
+    const css = document.createElement('link');
+    css.rel = 'stylesheet'; css.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';
+    document.head.appendChild(css);
+    const js = document.createElement('script');
+    js.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
+    js.onload = ok; js.onerror = () => { colLeaflet = null; mal(new Error('No se pudo cargar el mapa')); };
+    document.head.appendChild(js);
+  });
+  return colLeaflet;
+}
+const colHace = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'recién' : m < 60 ? `hace ${m} min` : `hace ${Math.floor(m / 60)} h ${m % 60} min`; };
+const colColorEdad = ms => { const m = (Date.now() - ms) / 60000; return m < 15 ? '#059669' : m < 60 ? '#d97706' : '#94a3b8'; };
+
+async function colCargarMapa() {
+  try { await colCargarLeaflet(); } catch (e) { $('col-mapa-lista').innerHTML = `<div class="empty-state"><p>${esc(e.message)}</p></div>`; return; }
+  if (!colMapa) {
+    colMapa = L.map('col-mapa').setView([-34.55, -58.5], 11);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '&copy; OpenStreetMap' }).addTo(colMapa);
+    colMapaCapa = L.layerGroup().addTo(colMapa);
+  }
+  setTimeout(() => colMapa.invalidateSize(), 50);
+  const res = await api({ action: 'col_mapa' });
+  if (!res.ok) { toast('Error: ' + (res.error || 'No se pudo cargar el mapa')); return; }
+  // Primero los que traen colectas (los más cerca de llegar arriba), después el resto por último movimiento
+  const lista = res.choferes.sort((a, b) => (!!b.trae - !!a.trae) || b.cuando - a.cuando);
+  colMapaCapa.clearLayers();
+  const puntos = [];
+  // El depósito (si está configurado) y cuánto le falta a cada chofer que trae colectas
+  const dep = String(res.deposito || '').split(',').map(Number);
+  const deposito = dep.length === 2 && dep.every(Number.isFinite) ? { lat: dep[0], lng: dep[1] } : null;
+  if (deposito) {
+    L.marker([deposito.lat, deposito.lng], { icon: L.divIcon({ className: 'col-mapa-deposito', html: '🏠', iconSize: [28, 28] }) })
+      .bindTooltip('<b>Depósito</b>', { direction: 'top' }).addTo(colMapaCapa);
+    puntos.push([deposito.lat, deposito.lng]);
+    await colCalcularLlegadas(lista.filter(c => c.trae), deposito);
+  }
+  lista.forEach((c, i) => {
+    const color = colColorEdad(c.cuando);
+    const m = L.circleMarker([c.lat, c.lng], { radius: 9, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 })
+      .bindTooltip(`<b>${esc(c.nombre)}</b><br>${colHace(c.cuando)} · ${c.origen === 'portal' ? 'celular' : 'Lightdata: ' + esc(c.que || '')}`, { direction: 'top' })
+      .addTo(colMapaCapa);
+    c._marca = m; c._i = i;
+    puntos.push([c.lat, c.lng]);
+  });
+  window._colMapaLista = lista;
+  if (puntos.length && !colMapa._centrado) { colMapa.fitBounds(puntos, { padding: [30, 30], maxZoom: 14 }); colMapa._centrado = true; }
+  if (deposito) lista.sort((a, b) => (!!b.trae - !!a.trae) || ((a.llegaMin ?? 1e9) - (b.llegaMin ?? 1e9)) || b.cuando - a.cuando);
+  $('col-mapa-info').textContent = (res.aviso ? res.aviso + ' ' : '') + `${lista.length} chofer${lista.length === 1 ? '' : 'es'} con ubicación · se actualiza cada 2 minutos.`
+    + (deposito ? '' : ' Falta cargar la ubicación del depósito para calcular la hora de llegada.');
+  $('col-mapa-lista').innerHTML = lista.map(c => `
+    <button class="col-mapa-item" onclick="colIrAChofer(${c._i})">
+      <span class="col-mapa-punto" style="background:${colColorEdad(c.cuando)}"></span>
+      <span><b>${esc(c.nombre)}</b><small>${colHace(c.cuando)} · ${c.origen === 'portal' ? '📱 celular' : '📦 ' + esc(c.que || 'escaneo')}${c.chofer_id ? '' : ' · sin ficha'}</small>
+        ${c.trae ? `<small class="col-trae">🚚 Trae ${c.trae.paquetes ? c.trae.paquetes + ' paq.' : c.trae.colectas + ' colecta' + (c.trae.colectas === 1 ? '' : 's')} de ${esc(c.trae.clientes.join(', '))}</small>` : ''}
+        ${c.llegaMin != null ? `<small class="col-llega">Llega ~${colHoraMas(c.llegaMin)} · en ${c.llegaMin} min (${c.llegaKm} km)${c.llegaAprox ? ' aprox.' : ''}</small>` : ''}</span>
+    </button>`).join('') || '<div class="empty-state"><p>Todavía no hay ubicaciones de hoy.</p></div>';
+}
+function colIrAChofer(i) {
+  const c = window._colMapaLista[i];
+  colMapa.setView([c.lat, c.lng], 15);
+  c._marca.openTooltip();
+}
+
+// Hora de llegada al depósito: tiempo de manejo desde la última ubicación, con el
+// servicio público de rutas de OpenStreetMap (OSRM). Si no contesta, se estima en
+// línea recta a 25 km/h. No tiene en cuenta el tránsito: es aproximada.
+const colHoraMas = min => new Date(Date.now() + min * 60000).toLocaleTimeString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false });
+async function colCalcularLlegadas(choferes, dep) {
+  if (!choferes.length) return;
+  const recta = (c) => {
+    const r = Math.PI / 180, x = (dep.lng - c.lng) * r * Math.cos((dep.lat + c.lat) * r / 2), y = (dep.lat - c.lat) * r;
+    return Math.sqrt(x * x + y * y) * 6371;
+  };
+  try {
+    const coords = choferes.map(c => `${c.lng},${c.lat}`).concat(`${dep.lng},${dep.lat}`).join(';');
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 8000);
+    const r = await fetch(`https://router.project-osrm.org/table/v1/driving/${coords}?destinations=${choferes.length}&annotations=duration,distance`, { signal: ctl.signal });
+    const j = await r.json();
+    if (j.code !== 'Ok') throw new Error(j.code);
+    choferes.forEach((c, i) => {
+      c.llegaMin = Math.round(j.durations[i][0] / 60);
+      c.llegaKm = Math.round(j.distances[i][0] / 100) / 10;
+    });
+  } catch {
+    choferes.forEach(c => { const km = recta(c) * 1.3; c.llegaKm = Math.round(km * 10) / 10; c.llegaMin = Math.round(km / 25 * 60); c.llegaAprox = true; });
+  }
 }

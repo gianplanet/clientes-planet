@@ -7,7 +7,7 @@ import { env } from 'cloudflare:workers';
 await applyD1Migrations(env.DB, env.MIGRACIONES);
 
 const TABLAS = ['usuarios', 'consultas', 'mensajes', 'eventos', 'clientes', 'notas', 'sesiones', 'intentos_login',
-  'col_choferes', 'col_puntos', 'col_dias', 'col_colectas', 'col_cambios', 'col_ld_externas'];
+  'col_choferes', 'col_puntos', 'col_dias', 'col_colectas', 'col_cambios', 'col_ld_externas', 'col_ubicaciones'];
 beforeEach(async () => {
   await env.DB.batch(TABLAS.map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
 });

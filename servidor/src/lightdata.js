@@ -413,3 +413,44 @@ export async function lightdataColectas(env) {
     },
   };
 }
+
+// ── UBICACIÓN DE LOS CHOFERES (último escaneo) ─────────────
+// La pantalla "Informe Geo Choferes" del panel: cada escaneo del día (entrega,
+// no entregado, retiro…) trae dónde estaba el chofer. Se devuelve el último de
+// cada uno: [{ nombre, lat, lng, cuando (ms), que }]
+async function pedirGeoChoferes(cookie, params) {
+  const r = await fetch(BASE + '/modules/hdr_ruteate/geoChoferes/controlador.php', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'Cookie': cookie },
+    body: new URLSearchParams(params).toString(),
+  });
+  const txt = await r.text();
+  if (r.status !== 200 || !txt) return null;
+  try { return JSON.parse(txt); } catch { return null; }
+}
+
+export async function ubicacionesLightdata(env) {
+  const ahora = new Date(Date.now() - 3 * 3600000);   // hora de Argentina
+  const hoy = ahora.toISOString().slice(0, 10);
+  const params = { operador: 'cadetesEnMovimiento', horaInicial: hoy + ' 00:00:00', horaInicio: ahora.toISOString().slice(0, 19).replace('T', ' '), didempresa: '' };
+  let cookie = await cookieVigente(env, false);
+  let [mov, cadetes] = await Promise.all([pedirGeoChoferes(cookie, params), pedirGeoChoferes(cookie, { operador: 'cadetes' })]);
+  if (!mov || !cadetes || mov.estado === false) {
+    cookie = await cookieVigente(env, true);
+    [mov, cadetes] = await Promise.all([pedirGeoChoferes(cookie, params), pedirGeoChoferes(cookie, { operador: 'cadetes' })]);
+  }
+  if (!mov || !cadetes) throw new Error('Lightdata no devolvió las ubicaciones');
+  const salida = [];
+  for (const [did, v] of Object.entries(mov)) {
+    const ev = (v.estadosEnvios || []).filter((e) => Number(e.lat) && Number(e.long));
+    if (!ev.length) continue;
+    const ult = ev.reduce((a, b) => (String(b.hora) > String(a.hora) ? b : a));
+    const nombre = String((cadetes[did] && cadetes[did].nombre) || '').replace(/\s+/g, ' ').trim();
+    if (!nombre) continue;
+    salida.push({
+      nombre, lat: Number(ult.lat), lng: Number(ult.long),
+      cuando: Date.parse(String(ult.hora).replace(' ', 'T') + '-03:00'), que: textoEstado(Number(ult.tipo)),
+    });
+  }
+  return salida;
+}

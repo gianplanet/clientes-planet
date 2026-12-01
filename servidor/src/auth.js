@@ -24,7 +24,9 @@ export const tieneCobros = (u) => soloCobros(u) || (esPlanet(u) && Number(u.cobr
 export const soloColectas = (u) => !!u && u.team === 'colectas';
 export const tieneColectas = (u) => soloColectas(u) || (esPlanet(u) && Number(u.colectas) === 1);
 // Los de un solo módulo (Cobros o Colectas) no tocan consultas, avisos ni fotos
-export const soloUnModulo = (u) => soloCobros(u) || soloColectas(u);
+// Equipo 'chofer': un chofer de colectas, solo ve sus colectas del día
+export const soloChofer = (u) => !!u && u.team === 'chofer';
+export const soloUnModulo = (u) => soloCobros(u) || soloColectas(u) || soloChofer(u);
 
 // ── CONTRASEÑAS ────────────────────────────────────────────
 // Se guarda solo un resumen irreversible (PBKDF2-SHA256):

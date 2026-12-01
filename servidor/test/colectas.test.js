@@ -321,3 +321,60 @@ describe('colectas: completar desde Lightdata', () => {
     expect(r).toMatchObject({ ok: false });
   });
 });
+
+// ── Perfil del chofer ──────────────────────────────────────
+describe('colectas: perfil del chofer', () => {
+  async function conChofer() {
+    const esc = await conColectas();
+    const base = await cargarBase(esc.colectas);
+    const r = await esc.colectas({ action: 'col_acceso', chofer_id: base.moto, usuario: 'Carlos Rodriguez', password: 'moto1234' });
+    expect(r).toMatchObject({ ok: true, usuario: 'carlos.rodriguez' });
+    esc.chofer = await entrar('carlos.rodriguez', 'moto1234');
+    return { ...esc, ...base };
+  }
+
+  it('ve solo sus colectas del día, sin costos, y queda marcado que las vio', async () => {
+    const { chofer, colectas, dia } = await conChofer();
+    expect(chofer.login.user).toMatchObject({ team: 'chofer', chofer: true, colectas: false });
+    expect(chofer.login.consultas).toBeUndefined();
+    const r = await chofer({ action: 'chf_dia', fecha: dia });
+    expect(r.chofer).toBe('Carlos Rodriguez');
+    expect(r.colectas.map((c) => c.cliente)).toEqual(['NUME']);   // Anika es del flete
+    expect(r.colectas[0].costo).toBeUndefined();
+    expect(r.colectas[0].visto_en).toBeGreaterThan(0);
+    const oficina = (await colectas({ action: 'col_dia', fecha: dia })).colectas.find((c) => c.cliente === 'NUME');
+    expect(oficina.visto_en).toBeGreaterThan(0);
+  });
+
+  it('marca Retiré, Llegué a la base y avisa problemas; no toca colectas de otros', async () => {
+    const { chofer, colectas, dia } = await conChofer();
+    const [nume, anika] = (await colectas({ action: 'col_dia', fecha: dia })).colectas;
+    let r = await chofer({ action: 'chf_marcar', id: nume.id, que: 'retire' });
+    expect(r.colecta).toMatchObject({ estado: 'retirada' });
+    expect(r.colecta.retiro).toMatch(/^\d\d:\d\d$/);
+    r = await chofer({ action: 'chf_marcar', id: nume.id, que: 'base' });
+    expect(r.colecta).toMatchObject({ estado: 'hecha' });
+    r = await chofer({ action: 'chf_marcar', id: nume.id, que: 'problema', texto: 'Faltaban 3 paquetes' });
+    expect(r.colecta.problema).toBe('Faltaban 3 paquetes');
+    expect(await chofer({ action: 'chf_marcar', id: anika.id, que: 'retire' })).toMatchObject({ ok: false });
+    expect(await chofer({ action: 'col_dia', fecha: dia })).toMatchObject({ ok: false });
+    expect(await chofer({ action: 'consultas' })).toMatchObject({ ok: false });
+  });
+
+  it('manda su ubicación y la oficina la ve en el mapa', async () => {
+    const { chofer, colectas, nume } = await conChofer();
+    void nume;
+    expect((await chofer({ action: 'chf_ubicacion', lat: -34.53, lng: -58.49, precision: 12 })).ok).toBe(true);
+    expect(await chofer({ action: 'chf_ubicacion', lat: 'x', lng: 0 })).toMatchObject({ ok: false });
+    const m = await colectas({ action: 'col_mapa' });
+    expect(m.choferes).toEqual([expect.objectContaining({ nombre: 'Carlos Rodriguez', lat: -34.53, lng: -58.49, origen: 'portal' })]);
+    expect(await chofer({ action: 'col_mapa' })).toMatchObject({ ok: false });
+  });
+
+  it('un acceso por chofer: crear otro reemplaza al anterior', async () => {
+    const { colectas, moto } = await conChofer();
+    expect((await colectas({ action: 'col_acceso', chofer_id: moto, usuario: 'carlitos', password: 'otra1234' })).ok).toBe(true);
+    expect((await colectas({ action: 'col_datos' })).accesos).toEqual({ [moto]: 'carlitos' });
+    expect(await colectas({ action: 'col_acceso', chofer_id: moto, usuario: 'ana.planet', password: 'otra1234' })).toMatchObject({ ok: false, error: 'Ese usuario ya existe' });
+  });
+});

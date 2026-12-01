@@ -19,6 +19,8 @@ id = "fea0791d86b041938d0250dfed1ea6d9"
 # suscribirse, así que no es secreta. La privada va aparte:
 #   wrangler secret put VAPID_PRIVADA --config servidor/wrangler.toml
 [vars]
+# Depósito (Italia 3340, San Andrés): "latitud,longitud" para el mapa y la hora de llegada de Colectas
+DEPOSITO = "-34.5534424,-58.5338053"
 VAPID_PUBLICA = "BHJf4v1KDyPFqXjuASYrrwiBxTsKHPlEcdv2Yf8RVRC0n6FdVATeeZmLqcazXQxS8qaTQklm9praJxnjyiJvax0"
 PORTAL_URL = "https://atencionalcliente.planetlog.com.ar/"
 # Cobros: desde qué día de entrega se arrastran los pendientes (el día que se empezó a usar el portal para los cobros).

@@ -10,7 +10,7 @@
 //   colectas → los de "solo Colectas" y la gente de Planet con el permiso
 
 import { ok, err, authErr } from './http.js';
-import { login, logout, usuarioDeSesion, esPlanet, esAdmin, tieneCobros, tieneColectas, soloUnModulo } from './auth.js';
+import { login, logout, usuarioDeSesion, esPlanet, esAdmin, tieneCobros, tieneColectas, soloUnModulo, soloCobros, soloColectas, soloChofer } from './auth.js';
 import { listarConsultas, ultimoCambio, nuevaConsulta, responder, cambiarEstado } from './consultas.js';
 import { metricas } from './metricas.js';
 import { listarNotas, guardarNota, borrarNota } from './notas.js';
@@ -25,7 +25,8 @@ import {
   datosColectas, guardarChofer, guardarPunto, verDia, agregarColecta, quitarColecta, guardarColecta, resumenColectas, filaNueva,
 } from './colectas.js';
 import { traerDeLightdata } from './colectas_lightdata.js';
-import { lightdataColectas } from './lightdata.js';
+import { lightdataColectas, ubicacionesLightdata } from './lightdata.js';
+import { miDia, marcar, guardarUbicacion, crearAcceso, quitarAcceso, accesosDeChoferes, avisarCambio, mapaChoferes } from './colectas_chofer.js';
 
 // Lo que se manda al cargar y en cada actualización: consultas + (para Planet)
 // sus post-its, así se sincronizan si los edita desde otra computadora
@@ -36,7 +37,7 @@ async function paquete(db, me, p) {
 }
 
 function datosUsuario(u) {
-  return { usuario: u.usuario, nombre: u.nombre, team: u.team, cliente: u.cliente, role: u.role, cobros: tieneCobros(u), colectas: tieneColectas(u) };
+  return { usuario: u.usuario, nombre: u.nombre, team: u.team, cliente: u.cliente, role: u.role, cobros: tieneCobros(u), colectas: tieneColectas(u), chofer: soloChofer(u) };
 }
 
 const ACCIONES = {
@@ -63,11 +64,11 @@ const ACCIONES = {
   cambiar_estado: { acceso: 'planet', fn: ({ db, me, p, ctx, env }) => cambiarEstado(db, me, p, ctx, env) },
 
   // Avisos al teléfono: la clave pública es la que necesita el navegador para suscribirse
-  push_clave: { acceso: 'usuario', fn: ({ env }) => ok({ clave: env.VAPID_PUBLICA || '' }) },
-  push_alta: { acceso: 'usuario', fn: ({ db, me, p }) => guardarSuscripcion(db, me, p) },
-  push_baja: { acceso: 'usuario', fn: ({ db, me, p }) => borrarSuscripcion(db, me, p) },
+  push_clave: { acceso: 'avisos', fn: ({ env }) => ok({ clave: env.VAPID_PUBLICA || '' }) },
+  push_alta: { acceso: 'avisos', fn: ({ db, me, p }) => guardarSuscripcion(db, me, p) },
+  push_baja: { acceso: 'avisos', fn: ({ db, me, p }) => borrarSuscripcion(db, me, p) },
   push_prueba: {
-    acceso: 'usuario',
+    acceso: 'avisos',
     fn: async ({ env, me }) => {
       const r = await avisarA(env, [me.usuario], {
         titulo: 'Prueba de avisos', cuerpo: 'Si ves esto, los avisos funcionan en este dispositivo.',
@@ -86,14 +87,52 @@ const ACCIONES = {
   cobro_marcar: { acceso: 'cobros', fn: ({ db, me, p }) => marcarCobro(db, me, p) },
 
   // Colectas
-  col_datos: { acceso: 'colectas', fn: ({ db }) => datosColectas(db) },
+  col_datos: {
+    acceso: 'colectas',
+    fn: async ({ db }) => {
+      const r = await datosColectas(db);
+      return r.ok ? { ...r, accesos: await accesosDeChoferes(db) } : r;
+    },
+  },
   col_dia: { acceso: 'colectas', fn: ({ db, me, p }) => verDia(db, me, p) },
-  col_agregar: { acceso: 'colectas', fn: ({ db, me, p }) => agregarColecta(db, me, p) },
-  col_quitar: { acceso: 'colectas', fn: ({ db, me, p }) => quitarColecta(db, me, p) },
-  col_guardar: { acceso: 'colectas', fn: ({ db, me, p }) => guardarColecta(db, me, p) },
+  // Agregar, quitar o cambiar una colecta le avisa al chofer (si tiene perfil)
+  col_agregar: {
+    acceso: 'colectas',
+    fn: async ({ db, env, me, p }) => {
+      const r = await agregarColecta(db, me, p);
+      if (r.ok) await avisarCambio(env, null, await db.prepare('SELECT * FROM col_colectas WHERE id = ?').bind(r.id).first());
+      return r;
+    },
+  },
+  col_quitar: {
+    acceso: 'colectas',
+    fn: async ({ db, env, me, p }) => {
+      const antes = await db.prepare('SELECT * FROM col_colectas WHERE id = ?').bind(Number(p.id) || 0).first();
+      const r = await quitarColecta(db, me, p);
+      if (r.ok && antes) await avisarCambio(env, antes, null);
+      return r;
+    },
+  },
+  col_guardar: {
+    acceso: 'colectas',
+    fn: async ({ db, env, me, p }) => {
+      const antes = await db.prepare('SELECT * FROM col_colectas WHERE id = ?').bind(Number(p.id) || 0).first();
+      const r = await guardarColecta(db, me, p);
+      if (r.ok && antes) await avisarCambio(env, antes, r.colecta);
+      return r;
+    },
+  },
   col_punto: { acceso: 'colectas', fn: ({ db, me, p }) => guardarPunto(db, me, p) },
   col_chofer: { acceso: 'colectas', fn: ({ db, p }) => guardarChofer(db, p) },
   col_resumen: { acceso: 'colectas', fn: ({ db, p }) => resumenColectas(db, p) },
+  col_acceso: { acceso: 'colectas', fn: ({ db, p }) => crearAcceso(db, p) },
+  col_quitar_acceso: { acceso: 'colectas', fn: ({ db, p }) => quitarAcceso(db, p) },
+  col_mapa: { acceso: 'colectas', fn: ({ db, env }) => mapaChoferes(db, env, () => ubicacionesLightdata(env)) },
+
+  // Perfil del chofer
+  chf_dia: { acceso: 'chofer', fn: ({ db, me, p }) => miDia(db, me, p) },
+  chf_marcar: { acceso: 'chofer', fn: ({ db, env, me, p }) => marcar(db, env, me, p) },
+  chf_ubicacion: { acceso: 'chofer', fn: ({ db, me, p }) => guardarUbicacion(db, me, p) },
   // Completa retiro, paquetes y En planta desde el Informe de Colecta (de a pasos)
   col_lightdata: {
     acceso: 'colectas',
@@ -124,6 +163,8 @@ const PERMITIDO = {
   admin: esAdmin,
   cobros: tieneCobros,
   colectas: tieneColectas,
+  chofer: soloChofer,
+  avisos: (u) => !soloCobros(u) && !soloColectas(u),   // clientes, Planet y choferes
 };
 
 export async function ejecutar(action, p, env, ctx) {
