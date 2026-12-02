@@ -283,6 +283,28 @@ describe('colectas: completar desde Lightdata', () => {
     expect(c).toMatchObject({ retiro: '09:30', paquetes: 40, llegada: '10:20', estado: 'hecha' });
   });
 
+  it('una colecta de Lightdata mal vinculada se quita aunque esté retirada, y no vuelve', async () => {
+    const { colectas } = await conColectas();
+    const { dia } = await cargarBase(colectas);
+    await colectas({ action: 'col_dia', fecha: dia });
+    const ld = lightdataFalso(dia, {
+      clientes: [{ idCliente: 7, cliente: 'Anika Shop', paquetes: 3 }],
+      paquetes: { 7: [[101, '11:10'], [103, '16:40']] },
+      historial: { 101: [[0, '11:10']], 103: [[0, '16:40']] },
+    });
+    await traerTodo(db, ld, dia);
+    const deTarde = (await colectas({ action: 'col_dia', fecha: dia })).colectas.find((c) => c.retiro === '16:40');
+    expect(deTarde).toMatchObject({ estado: 'retirada', auto: 1 });
+    expect((await colectas({ action: 'col_quitar', id: deTarde.id })).ok).toBe(true);
+    await traerTodo(db, ld, dia);
+    const lista = (await colectas({ action: 'col_dia', fecha: dia })).colectas;
+    expect(lista.filter((c) => c.cliente === 'Anika Shop').map((c) => c.retiro)).toEqual(['11:10']);
+    // Una cargada a mano y ya retirada no se quita
+    const nume = lista.find((c) => c.cliente === 'NUME');
+    await colectas({ action: 'col_guardar', id: nume.id, estado: 'retirada', retiro: '09:30' });
+    expect((await colectas({ action: 'col_quitar', id: nume.id })).error).toMatch(/Ya se retiró/);
+  });
+
   it('el chofer lo manda Lightdata, también si figura con otro nombre', async () => {
     const { colectas } = await conColectas();
     const { dia, flete } = await cargarBase(colectas);

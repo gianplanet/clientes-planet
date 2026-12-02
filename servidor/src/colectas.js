@@ -166,12 +166,20 @@ export async function quitarColecta(db, me, p) {
   const id = idValido(p.id);
   const c = id && await db.prepare('SELECT * FROM col_colectas WHERE id = ?').bind(id).first();
   if (!c) return err('Colecta no encontrada');
-  if (c.estado === 'hecha' || c.estado === 'retirada') return err('Ya se retiró: primero volvela a pendiente');
-  await db.batch([
+  // Las que cargó Lightdata se pueden quitar aunque figuren retiradas (ej. se vinculó mal el cliente);
+  // las cargadas a mano, solo si todavía no se retiraron
+  const deLightdata = Number(c.auto) === 1;
+  if (!deLightdata && (c.estado === 'hecha' || c.estado === 'retirada')) return err('Ya se retiró: primero volvela a pendiente');
+  const ahora = Date.now();
+  const ops = [
     db.prepare('DELETE FROM col_colectas WHERE id = ?').bind(id),
     db.prepare('INSERT INTO col_cambios (colecta_id, campo, antes, despues, usuario, cuando) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(id, 'quitada', `${c.fecha} ${c.cliente} ${c.direccion}`, null, me.usuario, Date.now()),
-  ]);
+      .bind(id, 'quitada', `${c.fecha} ${c.cliente} ${c.direccion}`, null, me.usuario, ahora),
+  ];
+  // Se anota qué tanda de Lightdata era, para que la carga automática no la vuelva a crear ese día
+  if (c.ld_did) ops.push(db.prepare('INSERT INTO col_cambios (colecta_id, campo, antes, despues, usuario, cuando) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(id, 'ld_descartada', String(c.ld_did), c.fecha, me.usuario, ahora));
+  await db.batch(ops);
   return ok();
 }
 

@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="Planet">
 <link rel="apple-touch-icon" href="logo.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap">
-<link rel="stylesheet" href="css/portal.css?v=25">
+<link rel="stylesheet" href="css/portal.css?v=26">
 </head>
 <body>
 
@@ -296,6 +296,10 @@
             </div>
             <div id="col-ld-aviso"></div>
             <div class="col-stats" id="col-stats"></div>
+            <div class="search-row col-busca col-busca-dia">
+              <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+              <input class="search-input" id="col-busca-dia" type="search" autocomplete="off" placeholder="Buscar cliente, dirección o chofer…" oninput="colPintarDia()">
+            </div>
             <div class="client-filter" id="col-filtros"></div>
             <div id="col-lista"></div>
           </div>
@@ -314,8 +318,14 @@
 
           <div class="col-vista" id="col-v-choferes">
             <div class="col-top">
-              <span class="field-hint">"Cobra la colecta": cada colecta se le paga aparte (fletes, autos). Si no, la colecta va sin costo.</span>
+              <div class="search-row col-busca">
+                <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+                <input class="search-input" id="col-busca-chofer" type="search" autocomplete="off" placeholder="Buscar chofer o teléfono…" oninput="colPintarChoferes()">
+              </div>
               <button class="btn-chico primario" onclick="colEditarChofer(0)">+ Nuevo chofer</button>
+            </div>
+            <div class="col-top">
+              <span class="field-hint">"Cobra la colecta": cada colecta se le paga aparte (fletes, autos). Si no, la colecta va sin costo.</span>
             </div>
             <div id="col-choferes"></div>
             <h3 class="col-subtitulo">Cuadro de costo por distancia</h3>
@@ -528,7 +538,7 @@
 <script src="js/metricas.js?v=14"></script>
 <script src="js/xlsx.js?v=16"></script>
 <script src="js/cobros.js?v=22"></script>
-<script src="js/colectas.js?v=7"></script>
+<script src="js/colectas.js?v=8"></script>
 <script src="js/chofer.js?v=1"></script>
 <script src="js/notas.js?v=13"></script>
 <script src="js/guia.js?v=13"></script>

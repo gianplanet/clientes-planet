@@ -1305,3 +1305,9 @@ body {
 .col-mapa-deposito { font-size: 22px; line-height: 28px; text-align: center; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
 .col-trae { color: var(--info-text) !important; }
 .col-llega { color: var(--success-text) !important; font-weight: 600; }
+
+/* Colectas: buscador del día y vínculo con Lightdata en la lista de clientes */
+.col-busca-dia { margin: 0 0 10px; }
+.col-ld-vinculo { display: flex; align-items: center; gap: 4px; color: var(--text-secondary); }
+.col-ld-quitar { border: none; background: none; color: var(--danger); cursor: pointer; font-size: 12px; padding: 0 4px; border-radius: 4px; line-height: 1.4; }
+.col-ld-quitar:hover { background: var(--danger-bg, rgba(220,38,38,.1)); }

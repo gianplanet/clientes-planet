@@ -184,6 +184,16 @@ async function colVincularLd(nombreLd, sel) {
   await colCargarDatos();
   colTraerLightdata();
 }
+// Saca el nombre de Lightdata de un cliente (si se vinculó con el que no era)
+async function colDesvincularLd(id, btn) {
+  const p = colPuntos.find(x => x.id === id);
+  if (!confirm(`¿Desvincular "${p.lightdata_nombre}" de ${p.cliente}?\n\nLightdata deja de cargarle colectas. Las que ya se cargaron mal, quitalas desde el día (⋯ → Quitar del día).`)) return;
+  btn.disabled = true;
+  const res = await api(Object.assign({}, p, { action: 'col_punto', lightdata_nombre: '' }));
+  if (!res.ok) { btn.disabled = false; return toast('Error: ' + (res.error || 'No se pudo guardar')); }
+  toast(`✓ "${p.lightdata_nombre}" ya no está vinculado a ${p.cliente}`);
+  await colCargarDatos();
+}
 function colAltaDesdeLd(nombre) {
   colEditarPunto(0);
   $('cp-cliente').value = nombre;
@@ -206,14 +216,16 @@ function colPintarDia() {
   $('col-filtros').innerHTML = [['todas', 'Todas', tot], ['pendiente', 'Por retirar', pend], ['retirada', 'En camino', enCamino], ['hecha', 'En la base', hechas], ['no', 'No se hicieron', no]]
     .map(([k, t, n]) => `<button class="client-chip${colFiltro === k ? ' active' : ''}" onclick="colFiltro='${k}'; colPintarDia()">${t} <span class="col-chip-n">${n}</span></button>`).join('');
 
-  const lista = colDia.filter(c => colFiltro === 'todas' || c.estado === colFiltro);
+  const q = normalizar($('col-busca-dia').value);
+  const lista = colDia.filter(c => (colFiltro === 'todas' || c.estado === colFiltro)
+    && (!q || normalizar([c.cliente, c.direccion, c.localidad, c.chofer, c.ld_chofer].join(' ')).includes(q)));
   if (!tot) {
     const pasado = colFecha < colHoy();
     $('col-lista').innerHTML = `<div class="empty-state"><p>${pasado ? 'No hay colectas cargadas ese día.' : 'No hay clientes que colecten este día.'}</p>
       <p class="field-hint">Con "+ Agregar colecta" cargás una a mano. Los días fijos de cada cliente se marcan en "Clientes de colecta".</p></div>`;
     return;
   }
-  if (!lista.length) { $('col-lista').innerHTML = '<div class="empty-state"><p>Nada en este filtro.</p></div>'; return; }
+  if (!lista.length) { $('col-lista').innerHTML = `<div class="empty-state"><p>${q ? 'Nada con esa búsqueda.' : 'Nada en este filtro.'}</p></div>`; return; }
   $('col-lista').innerHTML = lista.map(colFilaHtml).join('');
 }
 
@@ -292,7 +304,7 @@ function colEditar(id) {
       <div class="field col-ancho"><label>Observación</label><input type="text" id="ce-obs" maxlength="300" value="${esc(c.obs)}"></div>
     </div>
     <div class="form-actions col-acciones-modal">
-      ${c.estado === 'pendiente' || c.estado === 'no' ? `<button class="btn-chico peligro" onclick="colQuitar(${c.id}, this)">Quitar del día</button>` : ''}
+      ${c.estado === 'pendiente' || c.estado === 'no' || Number(c.auto) === 1 ? `<button class="btn-chico peligro" onclick="colQuitar(${c.id}, this)">Quitar del día</button>` : ''}
       <span class="col-espacio"></span>
       <button class="btn-chico" onclick="cerrarModal('modal-col')">Cancelar</button>
       <button class="btn-chico primario" onclick="colGuardarEdicion(${c.id}, this)">Guardar</button>
@@ -323,7 +335,10 @@ async function colGuardarEdicion(id, btn) {
 
 async function colQuitar(id, btn) {
   const c = colDia.find(x => x.id === id);
-  if (!confirm(`¿Quitar la colecta de ${c.cliente} de este día?`)) return;
+  const aviso = Number(c.auto) === 1
+    ? `¿Quitar la colecta de ${c.cliente} de este día?\n\nLa cargó Lightdata: no se vuelve a cargar hoy. Si se cargó acá porque el cliente está mal vinculado, sacale el nombre de Lightdata en "Clientes de colecta" (la ✕ al lado del nombre).`
+    : `¿Quitar la colecta de ${c.cliente} de este día?`;
+  if (!confirm(aviso)) return;
   const listo = ocupado(btn, 'Quitando...');
   const res = await api({ action: 'col_quitar', id });
   listo();
@@ -385,14 +400,15 @@ async function colAgregar(btn) {
 function colPintarPuntos() {
   const q = normalizar($('col-busca-punto').value);
   const bajas = $('col-ver-bajas').checked;
-  const lista = colPuntos.filter(p => (bajas || p.activo) && (!q || normalizar([p.cliente, p.direccion, p.localidad].join(' ')).includes(q)));
+  const lista = colPuntos.filter(p => (bajas || p.activo) && (!q || normalizar([p.cliente, p.direccion, p.localidad, p.lightdata_nombre].join(' ')).includes(q)));
   if (!lista.length) { $('col-puntos').innerHTML = '<div class="empty-state"><p>No hay clientes de colecta' + (q ? ' con esa búsqueda' : '') + '.</p></div>'; return; }
   $('col-puntos').innerHTML = `<div class="col-tabla-wrap"><table class="col-tabla">
     <thead><tr><th>Cliente</th><th>Dirección</th><th class="col-ocultar">Km</th><th class="col-ocultar">Colecta → base</th><th>Días</th><th class="col-ocultar">Chofer habitual</th><th class="col-ocultar n">Costo</th><th></th></tr></thead>
     <tbody>${lista.map(p => {
       const ch = colChofer(p.chofer_id);
       return `<tr class="${p.activo ? '' : 'col-baja'}">
-        <td><b>${esc(p.cliente)}</b>${p.activo ? '' : ' <span class="etiqueta">baja</span>'}</td>
+        <td><b>${esc(p.cliente)}</b>${p.activo ? '' : ' <span class="etiqueta">baja</span>'}
+          ${p.lightdata_nombre ? `<small class="col-ld-vinculo">⚡ Lightdata: ${esc(p.lightdata_nombre)} <button class="col-ld-quitar" onclick="colDesvincularLd(${p.id}, this)" title="Desvincular de Lightdata" aria-label="Desvincular de Lightdata">✕</button></small>` : ''}</td>
         <td>${esc(p.direccion)}<small>${esc(p.localidad)}</small></td>
         <td class="col-ocultar">${p.km ?? '—'}</td>
         <td class="col-ocultar">${esc(p.horario || '—')}${p.llegada ? ' → ' + esc(p.llegada) : ''}${p.corte ? `<small>corte ${esc(p.corte)}</small>` : ''}</td>
@@ -470,9 +486,12 @@ async function colGuardarPunto(id, btn) {
 
 // ── CHOFERES ──
 function colPintarChoferes() {
+  const q = normalizar($('col-busca-chofer').value);
+  const choferes = colChoferes.filter(c => !q || normalizar([c.nombre, c.telefono, c.lightdata_nombre].join(' ')).includes(q));
   $('col-choferes').innerHTML = !colChoferes.length ? '<div class="empty-state"><p>Todavía no hay choferes cargados.</p></div>'
+    : !choferes.length ? '<div class="empty-state"><p>Ningún chofer con esa búsqueda.</p></div>'
     : `<div class="col-tabla-wrap"><table class="col-tabla"><thead><tr><th>Chofer</th><th>Vehículo</th><th>Tipo</th><th class="col-ocultar">Teléfono</th><th>Cobra la colecta</th><th>Acceso al celular</th><th></th></tr></thead>
-    <tbody>${colChoferes.map(c => `<tr class="${c.activo ? '' : 'col-baja'}">
+    <tbody>${choferes.map(c => `<tr class="${c.activo ? '' : 'col-baja'}">
       <td><b>${esc(c.nombre)}</b>${c.activo ? '' : ' <span class="etiqueta">baja</span>'}</td>
       <td><span class="col-tag ${esc(c.vehiculo)}">${esc(COL_VEHICULOS[c.vehiculo] || c.vehiculo)}</span></td>
       <td>${Number(c.externa) === 1 ? '<span class="etiqueta">Logística externa · la llevamos</span>' : Number(c.externa) === 2 ? '<span class="etiqueta">Logística externa · vienen a buscar</span>' : c.flete ? 'Flete' : 'Propio'}</td>

@@ -147,6 +147,9 @@ async function pasoClientes(db, ld, fecha, desde, armarFila) {
   // Los paquetes de los clientes del paso, pedidos todos a la vez, y después
   // el historial de un paquete de cada tanda
   const esExterna = await externas(db);
+  // Las tandas que alguien quitó a mano ese día no se vuelven a cargar
+  const { results: descartadas } = await db.prepare("SELECT antes FROM col_cambios WHERE campo = 'ld_descartada' AND despues = ?").bind(fecha).all();
+  const quitadas = new Set(descartadas.map((d) => String(d.antes)));
   const crudas = await Promise.all(tanda.map(async (cli) => {
     const ts = tandas(await ld.paquetes(cli.idCliente, fecha), fecha);
     const hist = await Promise.all(ts.map((t) => ld.historial(t.did)));
@@ -162,7 +165,7 @@ async function pasoClientes(db, ld, fecha, desde, armarFila) {
 
   for (const [i, cli] of tanda.entries()) {
     const ps = cli.puntos;
-    const ts = crudas[i];
+    const ts = crudas[i].filter((t) => !quitadas.has(String(t.did)));
     if (!ts.length) continue;
     const ids = ps.map((p) => p.id);
     const { results: colectas } = await db.prepare(
