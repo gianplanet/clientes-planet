@@ -325,6 +325,16 @@ test('Planet: métricas, post-its y administración', async ({ browser }) => {
   await expect(nota.locator('.nota-estado')).toHaveText(/Guardado/, { timeout: 5000 });
   const { notas } = await apiDe(planet, { action: 'notas' });
   expect(notas.map((x) => x.texto)).toContain('Llamar a NUME');
+  // En compu ancha las notas pueden caer sobre botones: se corren abajo a la izquierda
+  // arrastrándolas, como haría la persona
+  const alto = planet.viewportSize().height;
+  for (const p of await planet.locator('.postit').all()) {
+    const barra = await p.locator('.postit-barra').boundingBox();
+    await planet.mouse.move(barra.x + 20, barra.y + barra.height / 2);
+    await planet.mouse.down();
+    await planet.mouse.move(30, alto - 60, { steps: 8 });
+    await planet.mouse.up();
+  }
 
   // Clientes
   await planet.click('.sidebar-item[data-seccion="planet-clientes"]');
