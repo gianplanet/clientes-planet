@@ -450,10 +450,18 @@ function cobDescargarExcel(cliente) {
     }
     const tg = cobTotales(lista);
     total(`Total a cobrar (${cobPlural(tg.n, 'entrega')})`, tg.total);
+    if (pendientes.length) {
+      const tp = cobTotales(pendientes);
+      total(`Pendientes de días anteriores (${cobPlural(tp.n, 'envío')})`, tp.total);
+      total('Total con pendientes', tg.total + tp.total);
+    }
     vacia();
   }
 
-  bloques(cobPorChofer(lista), true);
+  // En "Todos" los pendientes van dentro del bloque de su chofer (primero, por
+  // ser más viejos), así cada chofer rinde y firma todo junto
+  const marcarPendiente = c => ({ ...c, entregado: `${c.entregado || cobDiaTexto(c.dia)} · pendiente` });
+  bloques(cobPorChofer(todos ? [...pendientes.map(marcarPendiente), ...lista] : lista), true);
   const t = cobTotales(lista);
   titulo(`TOTAL ${cobVariosDias() ? 'DE LAS FECHAS' : 'DEL DÍA'} (por día de entrega)`, 'grupo');
   total(`Efectivo (${t.nEfectivo})`, t.efectivo);
@@ -461,9 +469,14 @@ function cobDescargarExcel(cliente) {
   if (t.nDebe) total(`Debe (${t.nDebe})`, t.debe);
   if (t.nSinMarcar) total(`Sin marcar (${t.nSinMarcar})`, t.sinMarcar);
   total(`Total a cobrar (${t.n})`, t.total);
+  if (todos && pendientes.length) {
+    const tp = cobTotales(pendientes);
+    total(`Pendientes de días anteriores (${tp.n})`, tp.total);
+    total(`Total con pendientes (${t.n + tp.n})`, t.total + tp.total);
+  }
   vacia();
 
-  if (pendientes.length) {
+  if (pendientes.length && !todos) {
     const tp = cobTotales(pendientes);
     titulo(`PENDIENTES DE DÍAS ANTERIORES — ${cobPlural(tp.n, 'envío')}`, 'titulo');
     nota('Entregados antes y todavía sin cobrar (deben o sin marcar). No suman en los totales de arriba: cuentan en su día de entrega.');
