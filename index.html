@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="Planet">
 <link rel="apple-touch-icon" href="logo.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap">
-<link rel="stylesheet" href="css/portal.css?v=23">
+<link rel="stylesheet" href="css/portal.css?v=24">
 </head>
 <body>
 
@@ -421,12 +421,17 @@
                 <select id="nu-team" onchange="mostrarCampoEmpresa()">
                   <option value="cliente">Cliente</option>
                   <option value="planet">Planet</option>
+                  <option value="secciones">Solo algunas secciones</option>
                   <option value="cobros">Solo Cobros</option>
                   <option value="colectas">Solo Colectas</option>
                 </select>
               </div>
               <div class="field" id="nu-empresa-wrap"><label>Empresa</label><select id="nu-empresa"><option value="">-- Seleccionar --</option></select></div>
-              <div class="field"><label>Rol</label>
+              <div class="field" id="nu-secciones-wrap" hidden><label>Permisos</label>
+                <label class="check-fila"><input type="checkbox" id="nu-cobros"> Ve <b>Cobros</b> <span class="field-hint">(cobros contra entrega)</span></label>
+                <label class="check-fila"><input type="checkbox" id="nu-colectas"> Ve <b>Colectas</b> <span class="field-hint">(colectas del día, clientes y choferes)</span></label>
+              </div>
+              <div class="field" id="nu-role-wrap"><label>Rol</label>
                 <select id="nu-role">
                   <option value="user">Usuario</option>
                   <option value="admin">Admin</option>
@@ -515,11 +520,11 @@
 <script src="js/base.js?v=13"></script>
 <script src="js/api.js?v=16"></script>
 <script src="js/animaciones.js?v=13"></script>
-<script src="js/sesion.js?v=18"></script>
+<script src="js/sesion.js?v=19"></script>
 <script src="js/imagenes.js?v=13"></script>
 <script src="js/consultas.js?v=13"></script>
 <script src="js/cliente.js?v=13"></script>
-<script src="js/planet.js?v=18"></script>
+<script src="js/planet.js?v=19"></script>
 <script src="js/metricas.js?v=14"></script>
 <script src="js/xlsx.js?v=16"></script>
 <script src="js/cobros.js?v=22"></script>
@@ -527,7 +532,7 @@
 <script src="js/chofer.js?v=1"></script>
 <script src="js/notas.js?v=13"></script>
 <script src="js/guia.js?v=13"></script>
-<script src="js/admin.js?v=18"></script>
+<script src="js/admin.js?v=19"></script>
 <script src="js/avisos.js?v=17"></script>
 <script src="js/inicio.js?v=13"></script>
 </body>

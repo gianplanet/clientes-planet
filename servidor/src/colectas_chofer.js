@@ -124,7 +124,7 @@ async function usuariosDeChoferes(db, ids) {
 }
 
 async function avisarOficina(env, aviso) {
-  const { results } = await env.DB.prepare("SELECT usuario FROM usuarios WHERE team = 'colectas' OR (team = 'planet' AND colectas = 1)").all();
+  const { results } = await env.DB.prepare("SELECT usuario FROM usuarios WHERE team = 'colectas' OR (team IN ('planet', 'secciones') AND colectas = 1)").all();
   try { await avisarA(env, results.map((u) => u.usuario), aviso); } catch (e) { console.error('Aviso a la oficina', e); }
 }
 

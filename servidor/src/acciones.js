@@ -10,7 +10,7 @@
 //   colectas → los de "solo Colectas" y la gente de Planet con el permiso
 
 import { ok, err, authErr } from './http.js';
-import { login, logout, usuarioDeSesion, esPlanet, esAdmin, tieneCobros, tieneColectas, soloUnModulo, soloCobros, soloColectas, soloChofer } from './auth.js';
+import { login, logout, usuarioDeSesion, esPlanet, esAdmin, tieneCobros, tieneColectas, soloUnModulo, soloCobros, soloColectas, soloSecciones, soloChofer } from './auth.js';
 import { listarConsultas, ultimoCambio, nuevaConsulta, responder, cambiarEstado } from './consultas.js';
 import { metricas } from './metricas.js';
 import { listarNotas, guardarNota, borrarNota } from './notas.js';
@@ -164,7 +164,7 @@ const PERMITIDO = {
   cobros: tieneCobros,
   colectas: tieneColectas,
   chofer: soloChofer,
-  avisos: (u) => !soloCobros(u) && !soloColectas(u),   // clientes, Planet y choferes
+  avisos: (u) => !soloCobros(u) && !soloColectas(u) && !soloSecciones(u),   // clientes, Planet y choferes
 };
 
 export async function ejecutar(action, p, env, ctx) {

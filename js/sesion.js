@@ -14,7 +14,9 @@ const soloCobros = () => !!sesion && sesion.team === 'cobros';
 const soloColectas = () => !!sesion && sesion.team === 'colectas';
 // Chofer de colectas: solo sus colectas del día
 const soloChofer = () => !!sesion && sesion.team === 'chofer';
-const soloUnModulo = () => soloCobros() || soloColectas() || soloChofer();
+// "Solo secciones": ve solo las que tenga tildadas (Cobros y/o Colectas), sin consultas
+const soloSecciones = () => !!sesion && sesion.team === 'secciones';
+const soloUnModulo = () => soloCobros() || soloColectas() || soloSecciones() || soloChofer();
 
 // ── DATOS ──
 // Cada consulta llega con sus mensajes. Acá se le agregan dos datos que se
@@ -314,6 +316,7 @@ function olvidarPantalla() {
 function abrirVista() {
   if (soloCobros()) abrirVistaSoloCobros();
   else if (soloColectas()) abrirVistaSoloColectas();
+  else if (soloSecciones()) abrirVistaSecciones();
   else if (soloChofer()) abrirVistaChofer();
   else if (esPlanet()) abrirVistaPlanet(); else abrirVistaCliente();
 }
@@ -325,10 +328,12 @@ async function actualizarPermisos() {
   const res = await api({ action: 'yo' });
   if (!res.ok || !res.user || !sesion || sesion.token !== token) return;
   const equipoAntes = sesion.team;
+  const seccionesAntes = `${!!sesion.cobros},${!!sesion.colectas}`;
   Object.assign(sesion, res.user);
   local.guardar('planet_user', sesion);
-  // Cambió de equipo: la pantalla es otra, se arma de cero
+  // Cambió de equipo (o de secciones, si es "Solo secciones"): la pantalla es otra, se arma de cero
   if (sesion.team !== equipoAntes) { location.reload(); return; }
+  if (soloSecciones() && `${!!sesion.cobros},${!!sesion.colectas}` !== seccionesAntes) { location.reload(); return; }
   if (esPlanet()) { mostrarBotonCobros(); mostrarBotonColectas(); }
 }
 

@@ -1129,7 +1129,11 @@ body {
 #screen-planet.solo-colectas .topbar-actions > :not(.btn-salir),
 #screen-planet.solo-chofer .sidebar,
 #screen-planet.solo-chofer .notas-capa,
-#screen-planet.solo-chofer .topbar-actions > :not(.btn-salir) { display: none !important; }
+#screen-planet.solo-chofer .topbar-actions > :not(.btn-salir),
+#screen-planet.solo-secciones .notas-capa,
+#screen-planet.solo-secciones .topbar-actions > :not(.btn-salir),
+#screen-planet.solo-secciones .sidebar-sep,
+#screen-planet.solo-secciones .sidebar-item:not(#cobros-btn):not(#colectas-btn) { display: none !important; }
 
 /* Pago mixto: parte en efectivo y parte por transferencia */
 .cob-forma.mixto.activo { background: var(--purple); color: #fff; }

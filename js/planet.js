@@ -14,7 +14,7 @@ function abrirVistaPlanet() {
   $('planet-role').textContent = 'Planet · ' + (sesion.role === 'admin' ? 'Admin' : 'Usuario');
   $('planet-avatar').textContent = (sesion.nombre || '?')[0];
   $('planet-avatar').style.background = avatarColor(sesion.nombre);
-  $('screen-planet').classList.remove('solo-cobros', 'solo-colectas', 'solo-chofer');   // por si antes entró alguien de un solo módulo
+  $('screen-planet').classList.remove('solo-cobros', 'solo-colectas', 'solo-secciones', 'solo-chofer');   // por si antes entró alguien de un solo módulo
   // Métricas, Clientes y Usuarios son cosa de admins
   ['admin-sep', 'metricas-btn', 'admin-clientes-btn', 'admin-btn'].forEach(id => { $(id).hidden = sesion.role !== 'admin'; });
   mostrarBotonCobros();
@@ -500,4 +500,18 @@ function irAPendientesDelTurno() {
   filtroEstado = consultas.some(c => grupoPlanet(c.estado) === 'pendiente') ? 'pendiente' : 'Todos';
   irA('planet-consultas');
   cambiarFiltro();
+}
+
+// "Solo secciones": la pantalla de Planet con solo Cobros y/o Colectas en el menú
+function abrirVistaSecciones() {
+  const nombres = [sesion.cobros && 'Cobros', sesion.colectas && 'Colectas'].filter(Boolean);
+  $('planet-name').textContent = sesion.nombre;
+  $('planet-role').textContent = nombres.join(' · ') || 'Sin secciones';
+  $('planet-avatar').textContent = (sesion.nombre || '?')[0];
+  $('planet-avatar').style.background = avatarColor(sesion.nombre);
+  $('screen-planet').classList.add('solo-secciones');
+  $('cobros-btn').hidden = !sesion.cobros;
+  $('colectas-btn').hidden = !sesion.colectas;
+  mostrarPantalla('screen-planet');
+  if (sesion.cobros || sesion.colectas) irA(sesion.cobros ? 'planet-cobros' : 'planet-colectas');
 }

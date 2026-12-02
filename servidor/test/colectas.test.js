@@ -68,6 +68,26 @@ describe('colectas: permisos', () => {
     const nueva = await db.prepare("SELECT team, role, cliente FROM usuarios WHERE usuario = 'nueva'").first();
     expect(nueva).toEqual({ team: 'colectas', role: 'user', cliente: '-' });
   });
+
+  it('"Solo algunas secciones": ve Cobros y Colectas si están tildadas, y nada de consultas', async () => {
+    const { admin } = await conColectas();
+    expect((await admin({ action: 'crear_usuario', usuario: 'mixto', nombre: 'Mixto', password: 'x1234567', team: 'secciones' })).error).toMatch(/al menos una/);
+    expect((await admin({ action: 'crear_usuario', usuario: 'mixto', nombre: 'Mixto', password: 'x1234567', team: 'secciones', role: 'admin', cobros: true, colectas: true })).ok).toBe(true);
+    expect(await db.prepare("SELECT team, role, cliente, cobros, colectas FROM usuarios WHERE usuario = 'mixto'").first())
+      .toEqual({ team: 'secciones', role: 'user', cliente: '-', cobros: 1, colectas: 1 });
+    const mixto = await entrar('mixto', 'x1234567');
+    expect(mixto.login.consultas).toBeUndefined();
+    expect(mixto.login.user).toMatchObject({ team: 'secciones', cobros: true, colectas: true });
+    expect((await mixto({ action: 'col_datos' })).ok).toBe(true);
+    expect((await mixto({ action: 'cobros' })).error).not.toMatch(/permiso/);
+    expect(await mixto({ action: 'consultas' })).toMatchObject({ ok: false });
+    expect(await mixto({ action: 'usuarios' })).toMatchObject({ ok: false });
+    // Se le saca Cobros: sigue con Colectas; no se le pueden sacar las dos
+    expect((await admin({ action: 'editar_usuario', usuario: 'mixto', team: 'secciones', cobros: false, colectas: true })).ok).toBe(true);
+    expect((await mixto({ action: 'cobros' })).error).toMatch(/permiso/);
+    expect((await mixto({ action: 'col_datos' })).ok).toBe(true);
+    expect((await admin({ action: 'editar_usuario', usuario: 'mixto', team: 'secciones', cobros: false, colectas: false })).error).toMatch(/al menos una/);
+  });
 });
 
 describe('colectas: la lista del día', () => {
