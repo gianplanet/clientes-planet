@@ -9,6 +9,7 @@
 //   filas: [[celda, celda, ...], ...],      // celda: null | texto | número | { v, e } (e = estilo)
 //   combinar: ['A1:G1', ...],
 //   horizontal: true,                        // hoja apaisada
+//   cortes: [12, 40],                        // al imprimir, salto de página después de esas filas
 // }
 // Estilos (e): titulo, sub, encabezado, grupo, celda, plata, total, totalPlata, ajustar
 
@@ -50,6 +51,8 @@ function xlsxHojaXml(hoja) {
     + combinar
     + '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>'
     + `<pageSetup paperSize="9" orientation="${hoja.horizontal ? 'landscape' : 'portrait'}" fitToWidth="1" fitToHeight="0"/>`
+    + ((hoja.cortes || []).length
+      ? `<rowBreaks count="${hoja.cortes.length}" manualBreakCount="${hoja.cortes.length}">${hoja.cortes.map(r => `<brk id="${r}" max="16383" man="1"/>`).join('')}</rowBreaks>` : '')
     + '</worksheet>';
 }
 

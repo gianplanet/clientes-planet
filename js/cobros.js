@@ -416,8 +416,28 @@ function cobDescargarExcel(cliente) {
     vacia();
     dosCampos('Recibió (cobros):', 'Fecha y hora:');
   };
+  // Al imprimir, un chofer no se corta entre dos hojas: si su bloque no entra en
+  // lo que queda de la hoja, empieza en la siguiente. Se estima cuántas filas
+  // entran en una hoja A4 apaisada; las que bajan de renglón cuentan doble.
+  const FILAS_POR_HOJA = 32;
+  const cortes = [];
+  const alto = (desde, hasta) => {
+    let n = 0;
+    for (let i = desde; i < hasta; i++) {
+      const largo = filas[i].some((x, col) => x && x.e === 'ajustar' && String(x.v || '').length > [17, 17, 15, 24, 44, 13, 17][col]);
+      n += largo ? 2 : 1;
+    }
+    return n;
+  };
+  let inicioHoja = 0;
+  const sinCortar = escribir => {
+    const desde = filas.length;
+    escribir();
+    const usado = alto(inicioHoja, desde), bloque = alto(desde, filas.length);
+    if (desde > inicioHoja && usado + bloque > FILAS_POR_HOJA) { cortes.push(desde); inicioHoja = desde; }
+  };
   const bloques = (grupos, conSubtotales) => {
-    for (const g of grupos) {
+    for (const g of grupos) sinCortar(() => {
       const t = cobTotales(g.items);
       titulo(`${g.chofer} — ${cobPlural(t.n, 'entrega')}`, 'grupo');
       fila(['Entregado', 'Cliente', 'Tracking', 'Destinatario', 'Dirección', 'Monto', 'Pagó con'].map(v => ({ v, e: 'encabezado' })));
@@ -436,7 +456,7 @@ function cobDescargarExcel(cliente) {
       } else if (conSubtotales) subtotales(t); else total('Total', t.total);
       vacia();
       if (todos) vacia();
-    }
+    });
   };
 
   titulo(`Cobros ${todos ? 'de todos los clientes' : corto} ${rango}`, 'titulo');
@@ -494,7 +514,7 @@ function cobDescargarExcel(cliente) {
     total(`Total cobrado de días anteriores (${td.n})`, td.total);
   }
 
-  const blob = crearXlsx({ nombre: `Cobros ${corto}`, anchos: [17, 17, 15, 24, 44, 13, 17], filas, combinar, horizontal: true });
+  const blob = crearXlsx({ nombre: `Cobros ${corto}`, anchos: [17, 17, 15, 24, 44, 13, 17], filas, combinar, horizontal: true, cortes });
   const nombre = `Cobros ${corto} ${cobDesde}${cobVariosDias() ? ' al ' + cobHasta : ''}.xlsx`;
   descargarArchivo(blob, nombre);
   toast(todos ? '✓ Excel de todos los clientes descargado' : `✓ Excel de ${corto} descargado`);
