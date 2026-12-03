@@ -91,10 +91,49 @@ export async function guardarPunto(db, me, p) {
   if (id) {
     const r = await db.prepare(`UPDATE col_puntos SET ${cols.map((k) => k + ' = ?').join(', ')} WHERE id = ?`).bind(...cols.map((k) => c[k]), id).run();
     if (!r.meta.changes) return err('Punto de colecta no encontrado');
+    await ajustarDiasArmados(db, me, { ...c, id });
     return ok({ id });
   }
   const r = await db.prepare(`INSERT INTO col_puntos (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).bind(...cols.map((k) => c[k])).run();
+  await ajustarDiasArmados(db, me, { ...c, id: r.meta.last_row_id });
   return ok({ id: r.meta.last_row_id });
+}
+
+// Cada día se arma una sola vez. Si después se da de alta un cliente o se le cambian
+// los días, el horario o el chofer, se corrigen hoy y los días siguientes ya armados.
+// Solo se tocan colectas "Por retirar" que nadie modificó a mano ni cargó Lightdata.
+async function ajustarDiasArmados(db, me, punto) {
+  const { results: armados } = await db.prepare('SELECT fecha FROM col_dias WHERE fecha >= ?').bind(hoyAR()).all();
+  if (!armados.length) return;
+  const { results: actuales } = await db.prepare(
+    `SELECT c.*, (SELECT count(*) FROM col_cambios x WHERE x.colecta_id = c.id) AS cambios
+     FROM col_colectas c WHERE c.punto_id = ? AND c.fecha >= ?`
+  ).bind(punto.id, hoyAR()).all();
+  const ch = punto.chofer_id ? await db.prepare('SELECT * FROM col_choferes WHERE id = ? AND activo = 1').bind(punto.chofer_id).first() : null;
+  const intacta = (c) => c.estado === 'pendiente' && !Number(c.auto) && !Number(c.cambios);
+  const ahora = Date.now();
+  const ops = [];
+  for (const { fecha } of armados) {
+    const delDia = actuales.filter((c) => c.fecha === fecha);
+    const corresponde = Number(punto.activo) === 1 && String(punto.dias || '').includes(letraDelDia(fecha));
+    if (corresponde && !delDia.length) {
+      ops.push(insertar(db, filaDesdePunto(fecha, punto, ch, '', me.usuario)));
+    } else if (corresponde) {
+      for (const c of delDia.filter(intacta)) {
+        const f = filaDesdePunto(fecha, punto, ch, '', me.usuario);
+        delete f.fecha; delete f.punto_id;
+        const cols = Object.keys(f);
+        ops.push(db.prepare(`UPDATE col_colectas SET ${cols.map((k) => k + ' = ?').join(', ')} WHERE id = ?`).bind(...cols.map((k) => f[k]), c.id));
+      }
+    } else {
+      for (const c of delDia.filter(intacta)) {
+        ops.push(db.prepare('DELETE FROM col_colectas WHERE id = ?').bind(c.id));
+        ops.push(db.prepare('INSERT INTO col_cambios (colecta_id, campo, antes, despues, usuario, cuando) VALUES (?, ?, ?, ?, ?, ?)')
+          .bind(c.id, 'quitada', `${c.fecha} ${c.cliente} ${c.direccion}`, 'el cliente ya no colecta ese día', me.usuario, ahora));
+      }
+    }
+  }
+  if (ops.length) await db.batch(ops);
 }
 
 // ── LA LISTA DEL DÍA ───────────────────────────────────────
@@ -159,6 +198,9 @@ export async function agregarColecta(db, me, p) {
   const chofer = chId ? await db.prepare('SELECT * FROM col_choferes WHERE id = ?').bind(chId).first() : null;
   if (chId && !chofer) return err('Chofer no encontrado');
   const r = await insertar(db, filaDesdePunto(fecha, punto, chofer, hora(p.horario), me.usuario)).run();
+  // Queda anotada: una cargada a mano no la toca el ajuste automático de los días armados
+  await db.prepare('INSERT INTO col_cambios (colecta_id, campo, antes, despues, usuario, cuando) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(r.meta.last_row_id, 'agregada', null, 'a mano', me.usuario, Date.now()).run();
   return ok({ id: r.meta.last_row_id });
 }
 

@@ -180,6 +180,31 @@ describe('colectas: clientes, choferes y resumen', () => {
     expect(await colectas({ action: 'col_punto', cliente: 'Happe' })).toMatchObject({ ok: false, error: 'Falta la dirección' });
   });
 
+  it('un cliente nuevo, cambiado o dado de baja corrige los días ya armados', async () => {
+    const { colectas } = await conColectas();
+    const { dia, moto, nume } = await cargarBase(colectas);
+    await colectas({ action: 'col_dia', fecha: dia });          // el día ya quedó armado
+    const nuevo = (await colectas({ action: 'col_punto', cliente: 'Sancro', direccion: 'Niceto Vega 5519', horario: '13:00', dias: letraDe(dia), chofer_id: moto })).id;
+    let lista = (await colectas({ action: 'col_dia', fecha: dia })).colectas;
+    expect(lista.find((c) => c.punto_id === nuevo)).toMatchObject({ horario: '13:00', chofer: 'Carlos Rodriguez', estado: 'pendiente' });
+    // Cambio de horario del cliente: la colecta sin tocar se actualiza
+    const p = (await colectas({ action: 'col_datos' })).puntos.find((x) => x.id === nuevo);
+    await colectas({ action: 'col_punto', ...p, horario: '15:00' });
+    lista = (await colectas({ action: 'col_dia', fecha: dia })).colectas;
+    expect(lista.find((c) => c.punto_id === nuevo).horario).toBe('15:00');
+    // Una agregada a mano no se toca; la del día fijo se va al darlo de baja
+    const extra = (await colectas({ action: 'col_agregar', fecha: dia, punto_id: nuevo })).id;
+    await colectas({ action: 'col_punto', ...p, horario: '15:00', activo: false });
+    lista = (await colectas({ action: 'col_dia', fecha: dia })).colectas;
+    expect(lista.filter((c) => c.punto_id === nuevo).map((c) => c.id)).toEqual([extra]);
+    // Una ya retirada tampoco se toca
+    const n = lista.find((c) => c.punto_id === nume);
+    await colectas({ action: 'col_guardar', id: n.id, estado: 'retirada', retiro: '09:40' });
+    const pn = (await colectas({ action: 'col_datos' })).puntos.find((x) => x.id === nume);
+    await colectas({ action: 'col_punto', ...pn, activo: false });
+    expect((await colectas({ action: 'col_dia', fecha: dia })).colectas.find((c) => c.id === n.id)).toMatchObject({ estado: 'retirada' });
+  });
+
   it('un punto dado de baja deja de aparecer en los días nuevos', async () => {
     const { colectas } = await conColectas();
     const { dia, nume } = await cargarBase(colectas);
