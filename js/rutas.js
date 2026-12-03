@@ -1,22 +1,25 @@
-// ═══ COLECTAS · RUTAS ═══
-// La ruta de cada chofer en el día: en qué orden hace sus colectas y cuándo
-// vuelve al depósito a descargar. El sistema la sugiere (cercanía, horarios y
-// la llegada estimada al depósito de cada cliente) y la oficina la ajusta:
-// sube o baja paradas y marca las vueltas. El chofer la ve en ese orden.
+// ═══ COLECTAS · RUTAS (por viajes) ═══
+// Cada chofer hace el día en viajes: un viaje son las colectas que hace antes de
+// volver al depósito a descargar. El sistema arma los viajes juntando las colectas
+// con la misma llegada esperada al depósito (la columna LLEGADA de la planilla) y
+// las ordena por horario; la oficina solo pasa colectas de un viaje a otro.
+// Se guarda en cada colecta: orden (posición en el día) y vuelta (1 = la última
+// del viaje). El chofer las ve en ese orden, con "Volvé al depósito" entre viajes.
 //
-// Tiempos de manejo: servicio público de rutas de OpenStreetMap (OSRM); si no
-// contesta, línea recta × 1,3 a 25 km/h. No tiene en cuenta el tránsito.
+// Horas estimadas: tiempos de manejo del servicio público de rutas de
+// OpenStreetMap (OSRM); si no contesta, línea recta × 1,3 a 25 km/h. Sin tránsito.
 
 const RUTA_PARADA_MIN = 10;      // minutos en cada cliente
 const RUTA_DESCARGA_MIN = 10;    // minutos en el depósito cuando vuelve a descargar
-const RUTA_VENTANA_MIN = 60;     // al sugerir, entre colectas con horario parecido elige la más cercana
+const RUTA_JUNTAR_MIN = 30;      // llegadas esperadas a menos de 30 min entre sí van en el mismo viaje
 
-let rutaChofer = null;           // chofer elegido
-let rutaLista = [];              // [{ c (colecta), vuelta }] en el orden del recorrido
+let rutaChofer = null;           // chofer elegido (0 = "Sin asignar")
+let rutaViajes = [];             // [[colecta, …], …] del chofer elegido
 let rutaCambiada = false;
+let rutaVerMapa = false;
 let rutaMapa = null, rutaCapa = null;
-let rutaTiempos = null;
-let rutaMarcando = null;         // cliente que se está ubicando a mano (el próximo toque en el mapa)          // { clave, dur: [[seg]] } entre depósito (0) y paradas
+let rutaTiempos = null;          // { clave, dur: [[min]], idx } entre depósito y paradas
+let rutaMarcando = null;         // cliente que se está ubicando a mano (el próximo toque en el mapa)
 
 const rutaDeposito = () => {
   const d = String(window.COL_DEPOSITO || '').split(',').map(Number);
@@ -25,47 +28,157 @@ const rutaDeposito = () => {
 const rutaPunto = c => colPuntos.find(p => p.id === c.punto_id) || {};
 const rutaPos = c => { const p = rutaPunto(c); return p.lat != null && p.lng != null ? { lat: Number(p.lat), lng: Number(p.lng) } : null; };
 const rutaHora = min => min == null ? '—' : `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(Math.round(min) % 60).padStart(2, '0')}`;
+const rutaKm = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) * r / 2), y = (b.lat - a.lat) * r; return Math.sqrt(x * x + y * y) * 6371; };
+// Colectas del día que se rutean (no las que no se hacen ni las rechazadas)
+const rutaActivas = () => colDia.filter(c => c.estado !== 'no' && c.confirmacion !== 'rechazada');
+const rutaSinAsignar = () => rutaActivas().filter(c => !c.chofer_id);
+const rutaDeChofer = id => rutaActivas().filter(c => c.chofer_id === id);
+const rutaPlano = () => rutaViajes.flat();
 
 async function colCargarRutas() {
   const res = await api({ action: 'col_dia', fecha: colFecha });
-  if (!res.ok) { $('ruta-lista').innerHTML = `<div class="empty-state"><p>${esc(res.error || 'No se pudo cargar')}</p></div>`; return; }
+  if (!res.ok) { $('ruta-cuerpo').innerHTML = `<div class="empty-state"><p>${esc(res.error || 'No se pudo cargar')}</p></div>`; return; }
   colDia = res.colectas;
-  const choferes = [...new Set(colDia.filter(c => c.chofer_id && c.estado !== 'no').map(c => c.chofer_id))]
+  $('ruta-fecha').textContent = $('col-fecha-txt').textContent;
+  const delDia = rutaChoferesDelDia();
+  if (rutaChofer === null || (rutaChofer && !colChofer(rutaChofer))) rutaChofer = delDia.length ? delDia[0].id : 0;
+  rutaPintarSelector();
+  rutaArmar();
+}
+
+// Choferes (no logísticas externas) que tienen colectas ese día
+function rutaChoferesDelDia() {
+  return [...new Set(rutaActivas().filter(c => c.chofer_id).map(c => c.chofer_id))]
     .map(id => colChofer(id)).filter(ch => ch && !Number(ch.externa))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-  $('ruta-fecha').textContent = $('col-fecha-txt').textContent;
-  if (!choferes.some(ch => ch.id === rutaChofer)) rutaChofer = choferes.length ? choferes[0].id : null;
-  $('ruta-choferes').innerHTML = choferes.map(ch => {
-    const n = colDia.filter(c => c.chofer_id === ch.id && c.estado !== 'no').length;
-    return `<button class="client-chip${ch.id === rutaChofer ? ' active' : ''}" onclick="rutaElegir(${ch.id})">${esc(ch.nombre)} <span class="col-chip-n">${n}</span></button>`;
-  }).join('') || '<span class="field-hint">Nadie tiene colectas asignadas este día.</span>';
-  rutaArmarLista();
+}
+
+function rutaPintarSelector() {
+  const delDia = rutaChoferesDelDia();
+  const otros = colChoferes.filter(ch => ch.activo && !Number(ch.externa) && !delDia.some(d => d.id === ch.id));
+  $('ruta-chofer').innerHTML = '<option value="" disabled>Elegí un chofer…</option>'
+    + `<optgroup label="Con colectas este día">${delDia.map(ch => `<option value="${ch.id}">${esc(ch.nombre)} (${rutaDeChofer(ch.id).length})</option>`).join('')}</optgroup>`
+    + (otros.length ? `<optgroup label="Sin colectas">${otros.map(ch => `<option value="${ch.id}">${esc(ch.nombre)}</option>`).join('')}</optgroup>` : '');
+  $('ruta-chofer').value = rutaChofer ? String(rutaChofer) : '';
+  const n = rutaSinAsignar().length;
+  $('ruta-sin').innerHTML = `Sin asignar <b>${n}</b>`;
+  $('ruta-sin').classList.toggle('on', rutaChofer === 0);
+  $('ruta-sin').classList.toggle('hay', n > 0);
 }
 
 function rutaElegir(id) {
-  if (rutaCambiada && !confirm('Hay cambios sin guardar en esta ruta. ¿Seguís igual?')) return;
+  if (rutaCambiada && !confirm('Hay cambios sin guardar. ¿Seguís igual?')) { rutaPintarSelector(); return; }
   rutaChofer = id;
-  colCargarRutas();
+  rutaPintarSelector();
+  rutaArmar();
 }
 
-// La ruta guardada (orden > 0) o, si no hay, por horario
-function rutaArmarLista() {
+// Los viajes guardados (orden > 0, cortados en cada vuelta) o, si no hay, los automáticos
+function rutaArmar() {
   rutaCambiada = false;
-  const mias = colDia.filter(c => c.chofer_id === rutaChofer && c.estado !== 'no' && c.confirmacion !== 'rechazada')
-    .sort((a, b) => (a.orden || 1e9) - (b.orden || 1e9) || String(a.horario || '99').localeCompare(String(b.horario || '99')));
-  rutaLista = mias.map(c => ({ c, vuelta: !!Number(c.vuelta) }));
+  if (!rutaChofer) { rutaViajes = []; rutaPintar(); return; }
+  const mias = rutaDeChofer(rutaChofer);
+  if (mias.some(c => Number(c.orden) > 0)) {
+    const ordenadas = [...mias].sort((a, b) => (a.orden || 1e9) - (b.orden || 1e9) || (colMin(a.horario) ?? 1e9) - (colMin(b.horario) ?? 1e9));
+    rutaViajes = [[]];
+    ordenadas.forEach((c, i) => { rutaViajes[rutaViajes.length - 1].push(c); if (Number(c.vuelta) && i < ordenadas.length - 1) rutaViajes.push([]); });
+  } else rutaViajes = rutaViajesAutomaticos(mias);
   rutaPintar();
 }
 
+// Viajes automáticos: juntos los que tienen la misma llegada esperada al depósito (o a
+// menos de RUTA_JUNTAR_MIN de la primera del viaje). Los que no la tienen van al primer
+// viaje que vuelve después de su horario.
+function rutaViajesAutomaticos(colectas) {
+  const conLlegada = colectas.filter(c => colMin(c.llegada_prog) != null).sort((a, b) => colMin(a.llegada_prog) - colMin(b.llegada_prog));
+  const viajes = [], llegadas = [];
+  for (const c of conLlegada) {
+    const l = colMin(c.llegada_prog);
+    if (!llegadas.length || l - llegadas[llegadas.length - 1] > RUTA_JUNTAR_MIN) { llegadas.push(l); viajes.push([]); }
+    viajes[viajes.length - 1].push(c);
+  }
+  for (const c of colectas.filter(c => colMin(c.llegada_prog) == null)) {
+    const h = colMin(c.horario) ?? 0;
+    const i = llegadas.findIndex(l => l > h);
+    if (i >= 0) viajes[i].push(c); else if (viajes.length) viajes[viajes.length - 1].push(c); else viajes.push([c]);
+  }
+  return viajes.filter(v => v.length).map(rutaOrdenarViaje);
+}
+
+// Dentro de un viaje: por horario; con el mismo horario, primero la más cercana a la anterior
+function rutaOrdenarViaje(viaje) {
+  const quedan = [...viaje].sort((a, b) => (colMin(a.horario) ?? 1e9) - (colMin(b.horario) ?? 1e9));
+  const out = [];
+  let desde = rutaDeposito();
+  while (quedan.length) {
+    const h = colMin(quedan[0].horario);
+    const mismos = quedan.filter(c => colMin(c.horario) === h);
+    mismos.sort((a, b) => (desde && rutaPos(a) ? rutaKm(desde, rutaPos(a)) : 1e9) - (desde && rutaPos(b) ? rutaKm(desde, rutaPos(b)) : 1e9));
+    const elegida = mismos[0];
+    quedan.splice(quedan.indexOf(elegida), 1);
+    out.push(elegida);
+    if (rutaPos(elegida)) desde = rutaPos(elegida);
+  }
+  return out;
+}
+
+function rutaRearmar() {
+  rutaViajes = rutaViajesAutomaticos(rutaPlano());
+  rutaCambiada = true;
+  rutaPintar();
+  toast('Viajes armados por llegada al depósito: revisalos y guardá');
+}
+
+// Pasa una colecta a otro viaje (n = 'nuevo' crea uno al final)
+function rutaMoverA(id, n) {
+  const c = rutaPlano().find(x => x.id === id);
+  const destino = n === 'nuevo' ? null : rutaViajes[Number(n)];
+  rutaViajes = rutaViajes.map(v => v.filter(x => x.id !== id));
+  if (!destino) rutaViajes.push([c]);
+  else {
+    const v = rutaViajes[Number(n)], h = colMin(c.horario) ?? 1e9;
+    const i = v.findIndex(x => (colMin(x.horario) ?? 1e9) > h);
+    v.splice(i < 0 ? v.length : i, 0, c);
+  }
+  rutaViajes = rutaViajes.filter(v => v.length);
+  rutaCambiada = true;
+  rutaPintar();
+}
+
+// Cambia el orden dentro del viaje (d = -1 sube, 1 baja)
+function rutaSubir(v, j, d) {
+  const viaje = rutaViajes[v], k = j + d;
+  if (k < 0 || k >= viaje.length) return;
+  [viaje[j], viaje[k]] = [viaje[k], viaje[j]];
+  rutaCambiada = true;
+  rutaPintar();
+}
+
+// Asigna una colecta a un chofer (o la saca: chofer = '')
+async function rutaAsignar(id, chofer, btn) {
+  if (rutaCambiada && !confirm('Hay cambios sin guardar en los viajes. Al asignar se pierden. ¿Seguís?')) return;
+  const listo = btn ? ocupado(btn, '…') : () => {};
+  const res = await api({ action: 'col_guardar', id, chofer_id: chofer || '' });
+  listo();
+  if (!res.ok) return toast('Error: ' + (res.error || 'No se pudo asignar'));
+  const i = colDia.findIndex(x => x.id === id);
+  if (i >= 0) colDia[i] = res.colecta;
+  const ch = colChofer(Number(chofer));
+  toast(ch ? `✓ ${res.colecta.cliente} → ${ch.nombre}` : `✓ ${res.colecta.cliente} quedó sin asignar`);
+  rutaPintarSelector();
+  rutaArmar();
+}
+
+// ── TIEMPOS ──
 // Tiempos de manejo entre el depósito y todas las paradas ubicadas (una sola consulta)
 async function rutaCargarTiempos() {
   const dep = rutaDeposito();
-  const ubicadas = rutaLista.filter(x => rutaPos(x.c));
+  const ubicadas = rutaPlano().filter(c => rutaPos(c));
   if (!dep || !ubicadas.length) return null;
-  const puntos = [dep, ...ubicadas.map(x => rutaPos(x.c))];
+  const puntos = [dep, ...ubicadas.map(c => rutaPos(c))];
   const clave = puntos.map(p => `${p.lng.toFixed(5)},${p.lat.toFixed(5)}`).join(';');
   if (rutaTiempos && rutaTiempos.clave === clave) return rutaTiempos;
-  const ids = [null, ...ubicadas.map(x => x.c.id)];
+  const ids = ['dep', ...ubicadas.map(c => c.id)];
   let dur;
   try {
     const ctl = new AbortController(); setTimeout(() => ctl.abort(), 8000);
@@ -73,165 +186,146 @@ async function rutaCargarTiempos() {
     if (j.code !== 'Ok') throw new Error(j.code);
     dur = j.durations.map(f => f.map(s => s / 60));
   } catch {
-    const km = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) * r / 2), y = (b.lat - a.lat) * r; return Math.sqrt(x * x + y * y) * 6371; };
-    dur = puntos.map(a => puntos.map(b => km(a, b) * 1.3 / 25 * 60));
+    dur = puntos.map(a => puntos.map(b => rutaKm(a, b) * 1.3 / 25 * 60));
   }
-  rutaTiempos = { clave, dur, idx: Object.fromEntries(ids.map((id, i) => [id ?? 'dep', i])) };
+  rutaTiempos = { clave, dur, idx: Object.fromEntries(ids.map((id, i) => [id, i])) };
   return rutaTiempos;
 }
-const rutaViaje = (t, a, b) => (t && t.idx[a ?? 'dep'] != null && t.idx[b ?? 'dep'] != null) ? t.dur[t.idx[a ?? 'dep']][t.idx[b ?? 'dep']] : null;
+const rutaViaje = (t, a, b) => (t && t.idx[a] != null && t.idx[b] != null) ? t.dur[t.idx[a]][t.idx[b]] : null;
 
-// Horarios estimados de la ruta: llegada a cada parada y al depósito en cada vuelta
-function rutaCalcular(t) {
-  let reloj = null, desde = null, llevando = [];
-  const out = [];
-  const ahora = colFecha === colHoy() ? colMin(colHoraAhora()) : null;
-  rutaLista.forEach((x, i) => {
-    const c = x.c, horario = colMin(c.horario);
-    const viaje = rutaPos(c) ? rutaViaje(t, desde, c.id) : null;
-    let llega = reloj == null ? (horario ?? (ahora != null && viaje != null ? ahora + viaje : null))
-      : (viaje != null ? reloj + viaje : null);
-    if (llega != null && horario != null && llega < horario) llega = horario;   // si llega antes, espera al horario
-    reloj = llega != null ? llega + RUTA_PARADA_MIN : reloj;
-    if (rutaPos(c)) desde = c.id;
-    llevando.push(c);
-    const ultima = i === rutaLista.length - 1;
-    let vuelta = null;
-    if (x.vuelta || ultima) {
-      const v = desde != null ? rutaViaje(t, desde, null) : null;
-      const llegaDep = reloj != null && v != null ? reloj + v : null;
-      const objetivo = Math.min(...llevando.map(k => colMin(k.llegada_prog)).filter(m => m != null));
-      vuelta = { llega: llegaDep, tarde: llegaDep != null && Number.isFinite(objetivo) && llegaDep > objetivo + COL_TOLERANCIA_MIN, objetivo: Number.isFinite(objetivo) ? objetivo : null };
-      reloj = llegaDep != null ? llegaDep + RUTA_DESCARGA_MIN : reloj;
-      desde = null; llevando = [];
-    }
-    out.push({ llega, tarde: llega != null && horario != null && llega > horario + COL_TOLERANCIA_MIN, vuelta });
+// Horas estimadas de cada viaje: llega a la primera a su horario (o, si viene de otro
+// viaje, cuando puede), sigue en orden y vuelve al depósito después de la última.
+// tarde = vuelve después de la llegada esperada al depósito.
+function rutaCalcularViajes(t) {
+  let libre = null;                    // a qué hora queda libre en el depósito tras el viaje anterior
+  return rutaViajes.map(viaje => {
+    let desde = 'dep', reloj = libre, perdido = false;
+    const paradas = viaje.map(c => {
+      const h = colMin(c.horario);
+      const v = rutaPos(c) ? rutaViaje(t, desde, c.id) : null;
+      let llega = null;
+      if (!perdido) {
+        if (reloj == null) llega = h;                          // primera del día: llega a su horario
+        else if (v != null) llega = reloj + v;
+        if (llega != null && h != null && llega < h) llega = h; // si llega antes, espera
+      }
+      if (llega == null) perdido = true; else reloj = llega + RUTA_PARADA_MIN;
+      if (rutaPos(c)) desde = c.id;
+      return { llega, tarde: llega != null && h != null && llega > h + COL_TOLERANCIA_MIN };
+    });
+    const v = rutaViaje(t, desde, 'dep');
+    const vuelve = !perdido && reloj != null && v != null ? reloj + v : null;
+    const esperado = Math.min(...viaje.map(c => colMin(c.llegada_prog)).filter(m => m != null));
+    libre = vuelve != null ? vuelve + RUTA_DESCARGA_MIN : null;
+    return { paradas, vuelve, esperado: Number.isFinite(esperado) ? esperado : null,
+      tarde: vuelve != null && Number.isFinite(esperado) && vuelve > esperado + COL_TOLERANCIA_MIN };
   });
-  return out;
 }
 
+// ── PANTALLA ──
 async function rutaPintar() {
-  if (!rutaChofer) { $('ruta-lista').innerHTML = ''; $('ruta-acciones').hidden = true; rutaPintarMapa(); return; }
-  $('ruta-acciones').hidden = false;
+  if (!rutaChofer) return rutaPintarSinAsignar();
+  $('ruta-guardar').hidden = false; $('ruta-rearmar').hidden = false;
   $('ruta-guardar').disabled = !rutaCambiada;
   const t = await rutaCargarTiempos();
-  const calc = rutaCalcular(t);
-  const sinUbicar = rutaLista.filter(x => !rutaPos(x.c)).length;
-  if (!rutaMarcando) $('ruta-aviso').innerHTML = !rutaDeposito() ? '⚠ Falta cargar la ubicación del depósito.'
-    : sinUbicar ? `⚠ ${sinUbicar} cliente${sinUbicar === 1 ? '' : 's'} sin ubicar en el mapa: tocá "📍 Ubicar" para buscarlo por su dirección, o arrastrá el punto en el mapa para corregirlo.` : '';
-  $('ruta-lista').innerHTML = rutaLista.map((x, i) => {
-    const c = x.c, k = calc[i], pos = rutaPos(c);
-    const hecha = c.estado === 'hecha' ? '✓ ' : c.estado === 'retirada' ? '🚚 ' : '';
-    return `<div class="ruta-parada${c.estado === 'hecha' ? ' hecha' : ''}">
-      <span class="ruta-num">${i + 1}</span>
-      <div class="ruta-info"><b>${hecha}${esc(c.cliente)}</b> <small>${esc(c.horario || 'sin horario')}</small>
-        <div class="col-dir">${esc(c.direccion)}${c.localidad ? ' · ' + esc(c.localidad) : ''}${pos ? '' : ` · <button class="btn-chico" onclick="rutaUbicar(${c.punto_id}, this)">📍 Ubicar</button>`}</div>
-        <div class="col-meta">${k.llega != null ? `<span class="${k.tarde ? 'ruta-tarde' : ''}">Llega ~${rutaHora(k.llega)}${k.tarde ? ' (tarde)' : ''}</span>` : 'Sin hora estimada'}${c.paquetes != null ? ` · ${c.paquetes} paq.` : ''}${c.confirmacion === 'confirmada' ? ' · ✓ confirmada' : ''}</div>
+  const calc = rutaCalcularViajes(t);
+  const sinUbicar = rutaPlano().filter(c => !rutaPos(c)).length;
+  if (!rutaMarcando) $('ruta-aviso').innerHTML = sinUbicar ? `⚠ ${sinUbicar} cliente${sinUbicar === 1 ? '' : 's'} sin ubicar en el mapa: tocá "📍 Ubicar" para calcular sus horarios.` : '';
+  const opcionesViaje = (i) => rutaViajes.map((_, j) => `<option value="${j}"${j === i ? ' selected' : ''}>Viaje ${j + 1}</option>`).join('') + '<option value="nuevo">+ Nuevo viaje</option>';
+  $('ruta-cuerpo').innerHTML = rutaViajes.map((viaje, i) => {
+    const k = calc[i];
+    return `<div class="viaje${k.tarde ? ' tarde' : ''}">
+      <div class="viaje-cab">
+        <b>Viaje ${i + 1}</b>
+        <span>${viaje.length} colecta${viaje.length === 1 ? '' : 's'}</span>
+        <span class="viaje-vuelve">${k.vuelve != null ? `vuelve ~${rutaHora(k.vuelve)}` : ''}${k.esperado != null ? ` (esperado ${rutaHora(k.esperado)})` : ''}${k.tarde ? ' ⚠ tarde' : ''}</span>
+        ${rutaLinkMaps(viaje)}
       </div>
-      <div class="ruta-botones">
-        <button class="icon-btn" onclick="rutaMover(${i}, -1)" ${i ? '' : 'disabled'} title="Subir" aria-label="Subir">▲</button>
-        <button class="icon-btn" onclick="rutaMover(${i}, 1)" ${i < rutaLista.length - 1 ? '' : 'disabled'} title="Bajar" aria-label="Bajar">▼</button>
-      </div>
-    </div>
-    ${k.vuelta ? `<div class="ruta-vuelta${k.vuelta.tarde ? ' tarde' : ''}">🏠 ${i === rutaLista.length - 1 ? 'Termina en el depósito' : 'Vuelve al depósito a descargar'}${k.vuelta.llega != null ? ` · llega ~${rutaHora(k.vuelta.llega)}` : ''}${k.vuelta.objetivo != null ? ` (esperado ${rutaHora(k.vuelta.objetivo)})` : ''}${k.vuelta.tarde ? ' ⚠ tarde' : ''}
-        ${i < rutaLista.length - 1 ? `<button class="btn-chico" onclick="rutaVuelta(${i}, false)">Quitar vuelta</button>` : ''}</div>`
-      : i < rutaLista.length - 1 ? `<button class="ruta-agregar-vuelta" onclick="rutaVuelta(${i}, true)">+ vuelve al depósito acá</button>` : ''}`;
+      ${viaje.map((c, j) => {
+        const p = k.paradas[j];
+        const icono = c.estado === 'hecha' ? '✓ ' : c.estado === 'retirada' ? '🚚 ' : '';
+        return `<div class="viaje-fila${c.estado === 'hecha' ? ' hecha' : ''}">
+          <span class="viaje-hora"><span class="viaje-n">${j + 1}</span>${esc(c.horario || '—')}</span>
+          <span class="viaje-cli"><b>${icono}${esc(c.cliente)}</b><small>${esc(c.localidad || c.direccion)}${p.tarde ? ` · <span class="ruta-tarde">llega ~${rutaHora(p.llega)}</span>` : ''}${rutaPos(c) ? '' : ` · <button class="btn-link" onclick="rutaUbicar(${c.punto_id}, this)">📍 Ubicar</button>`}</small></span>
+          <span class="viaje-flechas">
+            <button class="icon-btn" onclick="rutaSubir(${i}, ${j}, -1)" ${j ? '' : 'disabled'} title="Ir antes" aria-label="Ir antes">▲</button>
+            <button class="icon-btn" onclick="rutaSubir(${i}, ${j}, 1)" ${j < viaje.length - 1 ? '' : 'disabled'} title="Ir después" aria-label="Ir después">▼</button>
+          </span>
+          <select class="viaje-mover" onchange="rutaMoverA(${c.id}, this.value)" aria-label="Viaje">${opcionesViaje(i)}</select>
+          ${c.estado === 'pendiente' ? `<button class="icon-btn ruta-sacar" onclick="rutaAsignar(${c.id}, '', this)" title="Sacarle esta colecta (queda sin asignar)" aria-label="Sacar">✕</button>` : '<span class="ruta-sacar"></span>'}
+        </div>`;
+      }).join('')}
+    </div>`;
   }).join('') || '<div class="empty-state"><p>Este chofer no tiene colectas este día.</p></div>';
-  $('ruta-gmaps').innerHTML = rutaLinksMaps();
-  rutaPintarMapa();
+  $('ruta-cuerpo').insertAdjacentHTML('beforeend', rutaSumarHtml());
+  if (rutaVerMapa) rutaPintarMapa();
 }
 
-function rutaMover(i, d) {
-  const j = i + d;
-  if (j < 0 || j >= rutaLista.length) return;
-  [rutaLista[i], rutaLista[j]] = [rutaLista[j], rutaLista[i]];
-  rutaCambiada = true;
-  rutaPintar();
+// "+ Sumarle una colecta": las sin asignar y, aparte, las pendientes de otros choferes
+function rutaSumarHtml() {
+  const porHorario = (a, b) => (colMin(a.horario) ?? 1e9) - (colMin(b.horario) ?? 1e9);
+  const sin = rutaSinAsignar().sort(porHorario);
+  const otras = rutaActivas().filter(c => c.chofer_id && c.chofer_id !== rutaChofer && c.estado === 'pendiente').sort(porHorario);
+  if (!sin.length && !otras.length) return '';
+  const op = c => `<option value="${c.id}">${esc(c.horario || '—')} · ${esc(c.cliente)} · ${esc(c.localidad || c.direccion)}${c.chofer_id ? ` (${esc((colChofer(c.chofer_id) || {}).nombre || '')})` : ''}</option>`;
+  return `<div class="ruta-sumar">
+    <select onchange="if (this.value) rutaAsignar(Number(this.value), rutaChofer)" aria-label="Sumarle una colecta">
+      <option value="">+ Sumarle una colecta…</option>
+      ${sin.length ? `<optgroup label="Sin asignar">${sin.map(op).join('')}</optgroup>` : ''}
+      ${otras.length ? `<optgroup label="De otros choferes (se la pasás)">${otras.map(op).join('')}</optgroup>` : ''}
+    </select></div>`;
 }
-function rutaVuelta(i, si) { rutaLista[i].vuelta = si; rutaCambiada = true; rutaPintar(); }
 
-// Sugerencia: sale del depósito; entre las colectas de horario más temprano (dentro de
-// RUTA_VENTANA_MIN) va a la más cercana. Vuelve a descargar cuando seguir haría llegar
-// tarde al depósito lo que ya lleva (según la llegada estimada de cada cliente).
-async function rutaSugerir() {
-  const t = await rutaCargarTiempos();
-  const ubicadas = rutaLista.filter(x => rutaPos(x.c) && x.c.estado === 'pendiente');
-  const fijas = rutaLista.filter(x => x.c.estado !== 'pendiente');       // ya retiradas o en el depósito: van primero
-  const sinUbicar = rutaLista.filter(x => !rutaPos(x.c) && x.c.estado === 'pendiente');
-  const quedan = [...ubicadas];
-  const orden = [];
-  let desde = null, reloj = null;
-  while (quedan.length) {
-    const porHorario = [...quedan].sort((a, b) => (colMin(a.c.horario) ?? 1e9) - (colMin(b.c.horario) ?? 1e9));
-    const primera = porHorario[0], temprano = colMin(primera.c.horario) ?? 1e9;
-    const pool = quedan.filter(x => (colMin(x.c.horario) ?? 1e9) <= temprano + RUTA_VENTANA_MIN)
-      .sort((a, b) => (rutaViaje(t, desde, a.c.id) ?? 1e9) - (rutaViaje(t, desde, b.c.id) ?? 1e9));
-    // Pasar antes por otra solo si igual se llega a horario a la más temprana
-    const llegaA = (x, reloj) => { const v = rutaViaje(t, desde, x.c.id); const h = colMin(x.c.horario); const l = (reloj ?? h ?? 0) + (reloj == null ? 0 : v ?? 0); return h != null && l < h ? h : l; };
-    const elegida = pool.find(x => {
-      if (x === primera) return true;
-      const sale = llegaA(x, reloj) + RUTA_PARADA_MIN;
-      const v = rutaViaje(t, x.c.id, primera.c.id);
-      return v != null && sale + v <= temprano + COL_TOLERANCIA_MIN;
-    }) || primera;
-    reloj = llegaA(elegida, reloj) + RUTA_PARADA_MIN;
-    quedan.splice(quedan.indexOf(elegida), 1);
-    orden.push({ c: elegida.c, vuelta: false });
-    desde = elegida.c.id;
-  }
-  // Las sin ubicar entran según su horario (antes de la primera ubicada que es más tarde)
-  for (const x of sinUbicar.sort((a, b) => (colMin(a.c.horario) ?? 1e9) - (colMin(b.c.horario) ?? 1e9))) {
-    const h = colMin(x.c.horario) ?? 1e9;
-    const i = orden.findIndex(o => (colMin(o.c.horario) ?? 1e9) > h);
-    orden.splice(i < 0 ? orden.length : i, 0, { c: x.c, vuelta: false });
-  }
-  rutaLista = [...fijas.map(x => ({ c: x.c, vuelta: false })), ...orden];
-  // Vueltas: después de cada parada se prueba sumar la siguiente. Si volviendo recién
-  // después de esa, lo que lleva llega tarde al depósito, vuelve antes (acá).
-  for (let i = 0; i < rutaLista.length - 1; i++) {
-    const siguiente = rutaLista[i + 1], antes = siguiente.vuelta;
-    siguiente.vuelta = true;
-    const tarde = rutaCalcular(t)[i + 1].vuelta.tarde;
-    siguiente.vuelta = antes;
-    if (!tarde) continue;
-    rutaLista[i].vuelta = true;
-    if (rutaCalcular(t)[i].vuelta.tarde) rutaLista[i].vuelta = false;   // ya llega tarde igual: no sirve volver
-  }
-  rutaCambiada = true;
-  rutaPintar();
-  toast('Ruta sugerida: revisala y guardala');
+// "Sin asignar": las colectas del día sin chofer, para repartirlas
+function rutaPintarSinAsignar() {
+  $('ruta-guardar').hidden = true; $('ruta-rearmar').hidden = true;
+  const lista = rutaSinAsignar().sort((a, b) => (colMin(a.horario) ?? 1e9) - (colMin(b.horario) ?? 1e9));
+  if (!rutaMarcando) $('ruta-aviso').innerHTML = '';
+  const opciones = colChoferes.filter(ch => ch.activo && !Number(ch.externa)).map(ch => `<option value="${ch.id}">${esc(ch.nombre)}</option>`).join('');
+  $('ruta-cuerpo').innerHTML = lista.length ? `<div class="viaje">${lista.map(c => `<div class="viaje-fila">
+      <span class="viaje-hora">${esc(c.horario || '—')}</span>
+      <span class="viaje-cli"><b>${esc(c.cliente)}</b><small>${esc(c.localidad || c.direccion)}</small></span>
+      <select class="viaje-mover" onchange="if (this.value) rutaAsignar(${c.id}, this.value)" aria-label="Asignar chofer"><option value="">Asignar a…</option>${opciones}</select>
+    </div>`).join('')}</div>` : '<div class="empty-state"><p>✓ Todas las colectas del día tienen chofer.</p></div>';
+  if (rutaVerMapa) rutaPintarMapa();
+}
+
+function rutaMostrarMapa() {
+  rutaVerMapa = !rutaVerMapa;
+  $('ruta-mapa').hidden = !rutaVerMapa;
+  $('ruta-ver-mapa').textContent = rutaVerMapa ? 'Ocultar mapa' : '🗺 Ver en el mapa';
+  if (rutaVerMapa) rutaPintarMapa();
 }
 
 async function rutaGuardar(btn) {
+  const lista = [];
+  rutaViajes.forEach((v, i) => v.forEach((c, j) => lista.push({ id: c.id, vuelta: j === v.length - 1 && i < rutaViajes.length - 1 })));
   const listo = ocupado(btn, 'Guardando...');
-  const res = await api({ action: 'col_ruta', fecha: colFecha, chofer_id: rutaChofer, lista: rutaLista.map(x => ({ id: x.c.id, vuelta: x.vuelta })) });
+  const res = await api({ action: 'col_ruta', fecha: colFecha, chofer_id: rutaChofer, lista });
   listo();
   if (!res.ok) return toast('Error: ' + (res.error || 'No se pudo guardar'));
-  rutaLista.forEach((x, i) => { x.c.orden = i + 1; x.c.vuelta = x.vuelta ? 1 : 0; });
+  lista.forEach((x, i) => { const c = colDia.find(k => k.id === x.id); if (c) { c.orden = i + 1; c.vuelta = x.vuelta ? 1 : 0; } });
   rutaCambiada = false;
   rutaPintar();
-  toast('✓ Ruta guardada: el chofer la ve en ese orden');
+  toast('✓ Guardado: el chofer ve sus colectas en ese orden');
 }
 
-// Recorrido en Google Maps, un link por tramo (del depósito hasta la próxima vuelta)
-function rutaLinksMaps() {
+// Recorrido del viaje en Google Maps: sale y vuelve al depósito
+function rutaLinkMaps(viaje) {
   const dep = rutaDeposito();
-  if (!dep) return '';
-  const tramos = [[]];
-  rutaLista.forEach((x, i) => { const p = rutaPos(x.c); if (p && x.c.estado === 'pendiente') tramos[tramos.length - 1].push(p); if (x.vuelta && i < rutaLista.length - 1) tramos.push([]); });
+  const pts = viaje.filter(c => c.estado === 'pendiente').map(rutaPos).filter(Boolean);
+  if (!dep || !pts.length) return '';
   const d = `${dep.lat},${dep.lng}`;
-  return tramos.filter(t => t.length).map((t, i, todos) => {
-    const url = `https://www.google.com/maps/dir/?api=1&origin=${d}&destination=${d}&travelmode=driving&waypoints=${encodeURIComponent(t.slice(0, 9).map(p => `${p.lat},${p.lng}`).join('|'))}`;
-    return `<a class="btn-chico" href="${url}" target="_blank" rel="noopener">🗺 ${todos.length > 1 ? `Tramo ${i + 1}` : 'Ver ruta'} en Google Maps</a>`;
-  }).join(' ');
+  const url = `https://www.google.com/maps/dir/?api=1&origin=${d}&destination=${d}&travelmode=driving&waypoints=${encodeURIComponent(pts.slice(0, 9).map(p => `${p.lat},${p.lng}`).join('|'))}`;
+  return `<a class="viaje-maps" href="${url}" target="_blank" rel="noopener" title="Abrir este viaje en Google Maps">🗺 Google Maps</a>`;
 }
 
-// Busca la dirección del cliente en OpenStreetMap y la guarda
+// ── UBICAR CLIENTES ──
+// Busca la dirección en OpenStreetMap; solo se acepta si cae en la localidad del cliente
 async function rutaUbicar(puntoId, btn) {
   const p = colPuntos.find(x => x.id === puntoId);
   if (!p) return;
   const listo = ocupado(btn, 'Buscando…');
-  // Solo se acepta si cae en la localidad del cliente: mejor sin ubicar que en otro lado
   const calle = String(p.direccion).replace(/^(\D+\d+).*$/, '$1');
   const loc = normalizar(p.localidad || ''), caba = loc === 'caba';
   const donde = caba ? 'Ciudad Autónoma de Buenos Aires' : p.localidad ? `${p.localidad}, Buenos Aires` : 'Buenos Aires';
@@ -245,8 +339,9 @@ async function rutaUbicar(puntoId, btn) {
   if (!pos) {
     // Queda en "modo marcar": el próximo toque en el mapa es la ubicación de este cliente
     rutaMarcando = p;
-    $('ruta-aviso').innerHTML = `📍 Tocá en el mapa dónde está <b>${esc(p.cliente)}</b> (${esc(p.direccion)}). <button class="btn-chico" onclick="rutaMarcando = null; rutaPintar()">Cancelar</button>`;
-    return toast(`No encontré "${p.direccion}" en ${p.localidad || 'Buenos Aires'}`, { desc: 'Marcalo tocando el lugar en el mapa, o revisá cómo está escrita la dirección en "Clientes de colecta".' });
+    if (!rutaVerMapa) rutaMostrarMapa();
+    $('ruta-aviso').innerHTML = `📍 No encontré "${esc(p.direccion)}" en ${esc(p.localidad || 'Buenos Aires')}. Tocá en el mapa dónde está <b>${esc(p.cliente)}</b>. <button class="btn-chico" onclick="rutaMarcando = null; rutaPintar()">Cancelar</button>`;
+    return;
   }
   await rutaGuardarPosicion(p, pos);
 }
@@ -259,6 +354,9 @@ async function rutaGuardarPosicion(p, pos) {
   rutaPintar();
 }
 
+// ── MAPA (opcional) ──
+// Los viajes del chofer elegido numerados; grises las sin asignar y puntitos las de
+// otros choferes. Tocando una gris o de otro chofer se le asigna al elegido.
 async function rutaPintarMapa() {
   try { await colCargarLeaflet(); } catch { return; }
   if (!rutaMapa) {
@@ -280,23 +378,38 @@ async function rutaPintarMapa() {
     L.marker([dep.lat, dep.lng], { icon: L.divIcon({ className: 'col-mapa-deposito', html: '🏠', iconSize: [28, 28] }) }).bindTooltip('Depósito').addTo(rutaCapa);
     puntos.push([dep.lat, dep.lng]);
   }
-  let linea = dep ? [[dep.lat, dep.lng]] : [];
-  rutaLista.forEach((x, i) => {
-    const pos = rutaPos(x.c);
-    if (!pos) return;
-    const m = L.marker([pos.lat, pos.lng], { draggable: true, icon: L.divIcon({ className: 'ruta-marca' + (x.c.estado === 'hecha' ? ' hecha' : ''), html: String(i + 1), iconSize: [26, 26] }) })
-      .bindTooltip(`<b>${i + 1}. ${esc(x.c.cliente)}</b><br>${esc(x.c.direccion)}`).addTo(rutaCapa);
-    m.on('dragend', () => {
-      const p = rutaPunto(x.c), q = m.getLatLng();
-      if (confirm(`¿Guardar la nueva ubicación de ${p.cliente}?`)) rutaGuardarPosicion(p, { lat: q.lat, lng: q.lng });
-      else rutaPintarMapa();
+  const elegido = rutaChofer ? colChofer(rutaChofer) : null;
+  for (const c of rutaActivas()) {
+    const pos = rutaPos(c);
+    if (!pos || (rutaChofer && c.chofer_id === rutaChofer)) continue;
+    const sin = !c.chofer_id;
+    const dueño = sin ? 'Sin asignar' : (colChofer(c.chofer_id) || {}).nombre || '';
+    const m = L.circleMarker([pos.lat, pos.lng], { radius: sin ? 8 : 5, color: sin ? '#475569' : '#94a3b8', weight: 2, fillColor: sin ? '#cbd5e1' : '#e2e8f0', fillOpacity: 0.9 })
+      .bindTooltip(`<b>${esc(c.cliente)}</b> ${esc(c.horario || '')}<br>${esc(dueño)}`).addTo(rutaCapa);
+    if (elegido && c.estado === 'pendiente') m.bindPopup(`<b>${esc(c.cliente)}</b> ${esc(c.horario || '')}<br><small>${esc(c.direccion)} · ${esc(dueño)}</small><br>
+      <button class="btn-chico primario" style="margin-top:6px" onclick="rutaMapa.closePopup(); rutaAsignar(${c.id}, ${elegido.id})">${sin ? 'Asignar' : 'Pasar'} a ${esc(elegido.nombre)}</button>`);
+    if (!rutaChofer && sin) puntos.push([pos.lat, pos.lng]);
+  }
+  let n = 0;
+  rutaViajes.forEach((viaje, v) => {
+    const linea = dep ? [[dep.lat, dep.lng]] : [];
+    viaje.forEach(c => {
+      n++;
+      const pos = rutaPos(c);
+      if (!pos) return;
+      const m = L.marker([pos.lat, pos.lng], { draggable: true, icon: L.divIcon({ className: 'ruta-marca v' + (v % 4) + (c.estado === 'hecha' ? ' hecha' : ''), html: String(n), iconSize: [26, 26] }) })
+        .bindTooltip(`<b>Viaje ${v + 1} · ${esc(c.cliente)}</b><br>${esc(c.direccion)}`).addTo(rutaCapa);
+      m.on('dragend', () => {
+        const p = rutaPunto(c), q = m.getLatLng();
+        if (confirm(`¿Guardar la nueva ubicación de ${p.cliente}?`)) rutaGuardarPosicion(p, { lat: q.lat, lng: q.lng });
+        else rutaPintarMapa();
+      });
+      puntos.push([pos.lat, pos.lng]);
+      linea.push([pos.lat, pos.lng]);
     });
-    puntos.push([pos.lat, pos.lng]);
-    linea.push([pos.lat, pos.lng]);
-    if (x.vuelta && dep) linea.push([dep.lat, dep.lng]);
+    if (dep) linea.push([dep.lat, dep.lng]);
+    if (linea.length > 2) L.polyline(linea, { color: ['#2563eb', '#059669', '#d97706', '#7c3aed'][v % 4], weight: 3, opacity: 0.7, dashArray: '6 6' }).addTo(rutaCapa);
   });
-  if (dep && linea.length > 1) linea.push([dep.lat, dep.lng]);
-  if (linea.length > 1) L.polyline(linea, { color: '#2563eb', weight: 3, opacity: 0.7, dashArray: '6 6' }).addTo(rutaCapa);
   if (puntos.length > 1) rutaMapa.fitBounds(puntos, { padding: [30, 30], maxZoom: 14 });
   else if (puntos.length) rutaMapa.setView(puntos[0], 13);
 }

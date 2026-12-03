@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="Planet">
 <link rel="apple-touch-icon" href="logo.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap">
-<link rel="stylesheet" href="css/portal.css?v=27">
+<link rel="stylesheet" href="css/portal.css?v=31">
 </head>
 <body>
 
@@ -278,9 +278,9 @@
         <div class="planet-sub" id="planet-colectas">
           <div class="col-tabs" role="tablist">
             <button class="col-tab on" data-v="dia" onclick="colVista('dia')">Día</button>
+            <button class="col-tab" data-v="rutas" onclick="colVista('rutas')">Rutas</button>
             <button class="col-tab" data-v="clientes" onclick="colVista('clientes')">Clientes de colecta</button>
             <button class="col-tab" data-v="choferes" onclick="colVista('choferes')">Choferes</button>
-            <button class="col-tab" data-v="rutas" onclick="colVista('rutas')">Rutas</button>
             <button class="col-tab" data-v="resumen" onclick="colVista('resumen')">Resumen</button>
             <button class="col-tab" data-v="mapa" onclick="colVista('mapa')">Mapa</button>
           </div>
@@ -346,21 +346,18 @@
           </div>
 
           <div class="col-vista" id="col-v-rutas">
-            <div class="col-top">
-              <span class="field-hint">Ruta de <b id="ruta-fecha">—</b> (el día elegido en "Día"). Elegí el chofer:</span>
-            </div>
-            <div class="client-filter" id="ruta-choferes"></div>
-            <div class="col-top" id="ruta-acciones" hidden>
-              <button class="btn-chico" onclick="rutaSugerir()" title="Ordena por horario y cercanía, y marca cuándo volver al depósito">✨ Sugerir ruta</button>
-              <button class="btn-chico" onclick="rutaArmarLista()" title="Vuelve a la ruta guardada">Deshacer cambios</button>
-              <button class="btn-chico primario" id="ruta-guardar" onclick="rutaGuardar(this)">Guardar ruta</button>
-              <span id="ruta-gmaps"></span>
+            <div class="ruta-barra">
+              <select id="ruta-chofer" class="ruta-selector" onchange="rutaElegir(Number(this.value))" aria-label="Chofer"></select>
+              <button class="ruta-sin" id="ruta-sin" onclick="rutaElegir(0)">Sin asignar</button>
+              <span class="field-hint">Viajes de <b id="ruta-fecha">—</b></span>
+              <span class="col-espacio"></span>
+              <button class="btn-chico" id="ruta-ver-mapa" onclick="rutaMostrarMapa()">🗺 Ver en el mapa</button>
+              <button class="btn-chico" id="ruta-rearmar" onclick="rutaRearmar()" title="Vuelve a armar los viajes por llegada al depósito">Rearmar viajes</button>
+              <button class="btn-chico primario" id="ruta-guardar" onclick="rutaGuardar(this)">Guardar</button>
             </div>
             <div class="ruta-aviso" id="ruta-aviso"></div>
-            <div class="ruta-caja">
-              <div id="ruta-lista"></div>
-              <div id="ruta-mapa"></div>
-            </div>
+            <div id="ruta-cuerpo"></div>
+            <div id="ruta-mapa" hidden></div>
           </div>
 
           <div class="col-vista" id="col-v-resumen">
@@ -559,7 +556,7 @@
 <script src="js/cobros.js?v=22"></script>
 <script src="js/colectas.js?v=10"></script>
 <script src="js/chofer.js?v=3"></script>
-<script src="js/rutas.js?v=1"></script>
+<script src="js/rutas.js?v=5"></script>
 <script src="js/notas.js?v=13"></script>
 <script src="js/guia.js?v=13"></script>
 <script src="js/admin.js?v=19"></script>

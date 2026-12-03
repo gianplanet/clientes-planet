@@ -1318,24 +1318,44 @@ body {
 .col-conf.rechazada { color: var(--danger); border-color: var(--danger); }
 .col-fila.rechazada { border-left: 3px solid var(--danger); }
 
-/* Colectas: rutas */
-.ruta-aviso { color: var(--warning-text, #b45309); font-size: 13px; margin: 4px 0 10px; }
+/* Colectas: rutas por viajes */
+.ruta-barra { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.ruta-selector { font: inherit; font-size: 15px; font-weight: 600; padding: 8px 10px; border: 1px solid var(--input-border); border-radius: var(--radius-sm); background: var(--input-bg); color: var(--text); min-width: 240px; }
+.ruta-sin { font: inherit; font-size: 13px; padding: 7px 12px; border: 1px solid var(--card-border); border-radius: 20px; background: var(--card); color: var(--text-secondary); cursor: pointer; }
+.ruta-sin b { margin-left: 4px; }
+.ruta-sin.hay b { color: #fff; background: var(--danger); border-radius: 10px; padding: 0 7px; }
+.ruta-sin.on { background: var(--primary); color: #fff; border-color: var(--primary); }
+.ruta-aviso { color: var(--warning-text, #b45309); font-size: 13px; margin: 0 0 10px; }
 .ruta-aviso:empty { display: none; }
-.ruta-caja { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(320px, 1.2fr); gap: 14px; align-items: start; }
-#ruta-mapa { height: 560px; border-radius: var(--radius); border: 1px solid var(--card-border); position: sticky; top: 12px; }
-.ruta-parada { display: flex; gap: 10px; align-items: center; background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); padding: 10px 12px; }
-.ruta-parada.hecha { opacity: 0.65; }
-.ruta-num { flex: 0 0 26px; height: 26px; border-radius: 50%; background: var(--primary); color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
-.ruta-info { flex: 1; min-width: 0; }
-.ruta-botones { display: flex; flex-direction: column; gap: 2px; }
+.viaje { background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); margin-bottom: 12px; overflow: hidden; max-width: 900px; }
+.viaje.tarde { border-color: var(--danger); }
+.viaje-cab { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; padding: 10px 14px; background: var(--input-bg); border-bottom: 1px solid var(--card-border); font-size: 13px; color: var(--text-secondary); }
+.viaje-cab b { font-size: 15px; color: var(--text); }
+.viaje-vuelve { color: var(--success-text); font-weight: 600; }
+.viaje.tarde .viaje-vuelve { color: var(--danger); }
+.viaje-maps { margin-left: auto; font-size: 12px; }
+.viaje-fila { display: grid; grid-template-columns: 74px 1fr auto 120px 32px; gap: 10px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--card-border); }
+.viaje-n { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 6px; border-radius: 50%; background: var(--input-bg); color: var(--text-secondary); font-size: 11px; font-weight: 700; }
+.viaje-flechas { display: flex; gap: 2px; }
+.viaje-flechas .icon-btn { width: 28px; height: 28px; font-size: 11px; }
+.viaje-fila:last-child { border-bottom: none; }
+.viaje-fila.hecha { opacity: 0.6; }
+.viaje-hora { font-weight: 700; font-variant-numeric: tabular-nums; }
+.viaje-cli { min-width: 0; }
+.viaje-cli b { display: block; font-size: 14px; }
+.viaje-cli small { color: var(--text-secondary); font-size: 12px; }
+.viaje-mover { font: inherit; font-size: 12px; padding: 5px 6px; border: 1px solid var(--input-border); border-radius: var(--radius-sm); background: var(--input-bg); color: var(--text); }
+.ruta-sumar { max-width: 900px; margin: 0 0 12px; }
+.ruta-sumar select { width: 100%; font: inherit; font-size: 14px; padding: 10px 12px; border: 1px dashed var(--primary); border-radius: var(--radius); background: var(--card); color: var(--primary); cursor: pointer; }
+.btn-link { border: none; background: none; padding: 0; color: var(--primary); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
 .ruta-tarde { color: var(--danger); font-weight: 600; }
-.ruta-vuelta { margin: 6px 0 6px 18px; padding: 6px 10px; border-left: 3px solid var(--success-text); background: var(--success-bg); color: var(--success-text); font-size: 13px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.ruta-vuelta.tarde { border-color: var(--danger); color: var(--danger); background: var(--danger-bg, rgba(220,38,38,.08)); }
-.ruta-agregar-vuelta { display: block; margin: 2px 0 2px 30px; border: none; background: none; color: var(--text-secondary); font-size: 12px; cursor: pointer; padding: 3px 6px; opacity: 0.6; }
-.ruta-agregar-vuelta:hover { opacity: 1; color: var(--primary); }
-.ruta-marca { background: var(--primary); color: #fff; border-radius: 50%; display: grid; place-items: center; font: 700 12px/26px var(--font); text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.4); border: 2px solid #fff; }
+.ruta-sacar { color: var(--text-secondary); }
+.ruta-sacar:hover { color: var(--danger); }
+#ruta-mapa { height: 480px; border-radius: var(--radius); border: 1px solid var(--card-border); max-width: 900px; margin-top: 4px; }
+.ruta-marca { color: #fff; border-radius: 50%; display: grid; place-items: center; font: 700 12px/26px var(--font); text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.4); border: 2px solid #fff; }
+.ruta-marca.v0 { background: #2563eb; } .ruta-marca.v1 { background: #059669; } .ruta-marca.v2 { background: #d97706; } .ruta-marca.v3 { background: #7c3aed; }
 .ruta-marca.hecha { background: #94a3b8; }
-@media (max-width: 900px) { .ruta-caja { grid-template-columns: 1fr; } #ruta-mapa { height: 360px; position: static; } }
+@media (max-width: 640px) { .viaje-fila { grid-template-columns: 64px 1fr 32px; } .viaje-flechas, .viaje-mover { grid-column: 2 / 3; } .ruta-selector { min-width: 0; flex: 1; } }
 
 /* Chofer: ruta y confirmación */
 .chf-vuelta { margin: 4px 0 12px; padding: 8px 12px; border-radius: var(--radius); background: var(--success-bg); color: var(--success-text); font-weight: 600; font-size: 14px; text-align: center; }
