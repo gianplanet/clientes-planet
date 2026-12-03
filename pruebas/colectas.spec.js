@@ -46,14 +46,14 @@ test('agregar un cliente, cargarlo en el día, retirar y llegar a la base', asyn
   await expect(page.locator('#modal-col')).not.toHaveClass(/active/);
 
   const fila = page.locator('.col-fila', { hasText: cliente }).last();
-  await expect(fila).toContainText('base 12:00');
+  await expect(fila).toContainText('depósito 12:00');
   await fila.locator('.col-paq').fill('38');
   await fila.locator('.col-paq').dispatchEvent('change');
   await fila.locator('text=Retiró').click();
   await expect(fila).toHaveClass(/camino/);
-  await fila.locator('text=Llegó a la base').click();
+  await fila.locator('text=Llegó al depósito').click();
   await expect(fila).toHaveClass(/hecha/);
-  await expect(fila.locator('.col-hecho')).toContainText('En base');
+  await expect(fila.locator('.col-hecho')).toContainText('En depósito');
 
   // Quedó guardado en el servidor
   const dia = await apiDe(page, { action: 'col_dia', fecha: await page.evaluate(() => colHoy()) });

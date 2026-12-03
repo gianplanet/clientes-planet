@@ -1,7 +1,7 @@
 // ═══ PERFIL DEL CHOFER ═══
 // El chofer de colectas entra con su usuario y ve solo sus colectas del día:
-// a dónde ir, a qué hora y cuántos paquetes. Marca "Retiré" y "Llegué a la
-// base" (si Lightdata no lo tomó solo), avisa problemas a la oficina y,
+// a dónde ir, a qué hora y cuántos paquetes. Marca "Retiré" y "Llegué al
+// depósito" (si Lightdata no lo tomó solo), avisa problemas a la oficina y,
 // mientras tiene la página abierta, manda su ubicación para el mapa.
 // Lo que cambia la oficina le llega como aviso al celular.
 
@@ -58,7 +58,7 @@ function chfPintar() {
   const dia = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'][d.getUTCDay()];
   $('chf-titulo').textContent = `${dia} ${d.getUTCDate()}/${d.getUTCMonth() + 1}`;
   $('chf-resumen').textContent = !lista.length ? 'No tenés colectas asignadas por ahora.'
-    : `${lista.length} colecta${lista.length === 1 ? '' : 's'} · ${hechas} en la base`;
+    : `${lista.length} colecta${lista.length === 1 ? '' : 's'} · ${hechas} en el depósito`;
   $('chf-lista').innerHTML = lista.map(chfTarjeta).join('')
     || '<div class="empty-state"><p>Cuando la oficina te asigne una colecta, aparece acá y te llega un aviso.</p></div>';
 }
@@ -67,11 +67,11 @@ function chfTarjeta(c) {
   const destino = encodeURIComponent([c.direccion, c.localidad, 'Buenos Aires'].filter(Boolean).join(', '));
   let estado, botones;
   if (c.estado === 'hecha') {
-    estado = `<span class="chf-estado ok">✓ En la base ${esc(c.llegada)}</span>`;
+    estado = `<span class="chf-estado ok">✓ En el depósito ${esc(c.llegada)}</span>`;
     botones = `<button class="btn-chico" onclick="chfMarcar(${c.id}, 'deshacer', this)">Deshacer</button>`;
   } else if (c.estado === 'retirada') {
     estado = `<span class="chf-estado camino">Retirada ${esc(c.retiro)} · en camino</span>`;
-    botones = `<button class="chf-boton base" onclick="chfMarcar(${c.id}, 'base', this)">Llegué a la base</button>`;
+    botones = `<button class="chf-boton base" onclick="chfMarcar(${c.id}, 'base', this)">Llegué al depósito</button>`;
   } else if (c.estado === 'no') {
     estado = `<span class="chf-estado no">No se hace: ${esc(c.motivo)}</span>`;
     botones = '';
@@ -84,7 +84,7 @@ function chfTarjeta(c) {
       <div class="chf-hora">${esc(c.horario || '—')}</div>
       <div class="chf-cli"><b>${esc(c.cliente)}</b>
         <div>${esc(c.direccion)}${c.localidad ? ' · ' + esc(c.localidad) : ''}</div>
-        <div class="chf-meta">${c.corte ? 'Corte ' + esc(c.corte) : 'Sin corte'}${c.llegada_prog ? ' · en la base ' + esc(c.llegada_prog) : ''}${c.paquetes != null ? ' · ' + c.paquetes + ' paquetes' : ''}</div>
+        <div class="chf-meta">${c.corte ? 'Corte ' + esc(c.corte) : 'Sin corte'}${c.llegada_prog ? ' · en el depósito ' + esc(c.llegada_prog) : ''}${c.paquetes != null ? ' · ' + c.paquetes + ' paquetes' : ''}</div>
         ${c.obs ? `<div class="chf-obs">📝 ${esc(c.obs)}</div>` : ''}
         ${c.problema ? `<div class="chf-problema">⚠ Avisaste: ${esc(c.problema)}</div>` : ''}
       </div>
@@ -107,7 +107,7 @@ async function chfMarcar(id, que, btn) {
   if (i >= 0) chfDatos.colectas[i] = res.colecta;
   chfPintar();
   if (que === 'retire') toast('✓ Retirada a las ' + chfHora());
-  if (que === 'base') toast('✓ En la base');
+  if (que === 'base') toast('✓ En el depósito');
   chfMandarUbicacion(true);
 }
 

@@ -8,7 +8,7 @@
 const COL_MOTIVOS = ['Sin paquetes', 'Cliente cerrado', 'Reprogramada', 'Sin chofer', 'Feriado', 'Otro'];
 const COL_VEHICULOS = { moto: 'Moto', auto: 'Auto', camioneta: 'Camioneta' };
 const COL_DIAS = [['L', 'Lun'], ['M', 'Mar'], ['X', 'Mié'], ['J', 'Jue'], ['V', 'Vie'], ['S', 'Sáb']];
-const COL_TOLERANCIA_MIN = 15;         // llegar a la base hasta 15 min después de lo estimado cuenta como "a horario"
+const COL_TOLERANCIA_MIN = 15;         // llegar al depósito hasta 15 min después de lo estimado cuenta como "a horario"
 const COL_REFRESCO_MS = 60000;         // otra persona puede estar cargando el mismo día
 const COL_LD_CADA_MS = 10 * 60000;     // con el día de hoy abierto, se trae de Lightdata cada 10 minutos
 
@@ -36,7 +36,7 @@ function colFechaTexto(f) {
   const dia = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'][d.getUTCDay()];
   return `${dia} ${d.getUTCDate()}/${d.getUTCMonth() + 1}`;
 }
-// Llegó a la base más tarde de lo estimado (con tolerancia)
+// Llegó al depósito más tarde de lo estimado (con tolerancia)
 const colTarde = c => {
   const h = colMin(c.llegada_prog), l = colMin(c.llegada);
   return c.estado === 'hecha' && h !== null && l !== null && l - h > COL_TOLERANCIA_MIN;
@@ -154,6 +154,24 @@ async function colTraerLightdata(callado) {
   if (!callado || cambios) toast(cambios ? `✓ Lightdata: ${cambios} colecta${cambios === 1 ? '' : 's'} actualizada${cambios === 1 ? '' : 's'}` : '✓ Lightdata: sin novedades',
     nuevas ? { desc: `${nuevas} no estaba${nuevas === 1 ? '' : 'n'} en la lista y se agregó.` } : undefined);
   colCargarDia(true);
+  if (fecha === colHoy()) colRepasarAyer();
+}
+
+// Lo que se retiró tarde puede llegar al depósito cuando ya nadie tiene Colectas
+// abierta: una vez por día, al leer Lightdata de hoy, se repasa la llegada de ayer.
+let colAyerRepasado = '';
+async function colRepasarAyer() {
+  const hoy = colHoy();
+  if (colAyerRepasado === hoy) return;
+  colAyerRepasado = hoy;
+  const ayer = new Date(Date.parse(hoy + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10);
+  let p = { action: 'col_lightdata', fecha: ayer, paso: 'planta', desde: 0 };
+  for (let i = 0; i < 10; i++) {
+    const res = await api(p);
+    if (!res.ok) { colAyerRepasado = ''; return; }   // se reintenta en la próxima lectura
+    if (res.listo) return;
+    p = { action: 'col_lightdata', fecha: ayer, paso: 'planta', desde: res.desde };
+  }
 }
 
 // Clientes que tuvieron colecta en Lightdata pero no están en "Clientes de colecta"
@@ -208,12 +226,12 @@ function colPintarDia() {
   const pend = tot - hechas - no - enCamino;
   const costo = colDia.filter(c => c.estado === 'hecha' || c.estado === 'retirada').reduce((a, c) => a + (c.costo || 0), 0);
   $('col-stats').innerHTML = [
-    [tot, 'programadas', ''], [pend, 'por retirar', 'pend'], [enCamino, 'en camino a la base', 'camino'],
-    [hechas, 'en la base', 'ok'], [no, 'no se hicieron', 'no'], [colPlata(costo), 'costo del día', ''],
+    [tot, 'programadas', ''], [pend, 'por retirar', 'pend'], [enCamino, 'en camino al depósito', 'camino'],
+    [hechas, 'en el depósito', 'ok'], [no, 'no se hicieron', 'no'], [colPlata(costo), 'costo del día', ''],
   ].map(([n, t, cls]) => `<div class="col-stat ${cls}"><b>${n}</b><span>${t}</span></div>`).join('');
   if (colFecha === colHoy()) { $('sb-colectas').textContent = pend; $('sb-colectas').hidden = !pend; }
 
-  $('col-filtros').innerHTML = [['todas', 'Todas', tot], ['pendiente', 'Por retirar', pend], ['retirada', 'En camino', enCamino], ['hecha', 'En la base', hechas], ['no', 'No se hicieron', no]]
+  $('col-filtros').innerHTML = [['todas', 'Todas', tot], ['pendiente', 'Por retirar', pend], ['retirada', 'En camino', enCamino], ['hecha', 'En el depósito', hechas], ['no', 'No se hicieron', no]]
     .map(([k, t, n]) => `<button class="client-chip${colFiltro === k ? ' active' : ''}" onclick="colFiltro='${k}'; colPintarDia()">${t} <span class="col-chip-n">${n}</span></button>`).join('');
 
   const q = normalizar($('col-busca-dia').value);
@@ -240,14 +258,14 @@ function colFilaHtml(c) {
   const veh = c.vehiculo ? `<span class="col-tag ${esc(c.vehiculo)}">${esc(COL_VEHICULOS[c.vehiculo] || c.vehiculo)}</span>` : '';
   let accion;
   const retiro = c.retiro ? `<span class="col-hito">Retiró ${esc(c.retiro)}</span>` : '';
-  if (c.estado === 'hecha') accion = `${retiro}<button class="btn-chico col-hecho" onclick="colEditar(${c.id})" title="Corregir">✓ En base ${esc(c.llegada)}</button>`;
+  if (c.estado === 'hecha') accion = `${retiro}<button class="btn-chico col-hecho" onclick="colEditar(${c.id})" title="Corregir">✓ En depósito ${esc(c.llegada)}</button>`;
   else if (c.estado === 'no') accion = `<button class="btn-chico peligro" onclick="colEditar(${c.id})" title="Corregir">✗ ${esc(c.motivo)}</button>`;
-  else if (c.estado === 'retirada') accion = `${retiro}<button class="btn-chico col-llego" onclick="colEnBase(${c.id}, this)">Llegó a la base</button>`;
+  else if (c.estado === 'retirada') accion = `${retiro}<button class="btn-chico col-llego" onclick="colEnBase(${c.id}, this)">Llegó al depósito</button>`;
   else accion = `<button class="btn-chico col-retiro" onclick="colRetiro(${c.id}, this)">Retiró</button>
       <select class="col-motivo" onchange="colNoSeHizo(${c.id}, this)" aria-label="No se hizo">
         <option value="">No se hizo…</option>${COL_MOTIVOS.map(m => `<option>${m}</option>`).join('')}</select>`;
   return `<div class="col-fila ${cls}" data-id="${c.id}">
-    <div class="col-hora">${esc(c.horario || '—')}<small>${c.llegada_prog ? 'base ' + esc(c.llegada_prog) : ''}</small><small>${c.corte ? 'corte ' + esc(c.corte) : 'sin corte'}</small></div>
+    <div class="col-hora">${esc(c.horario || '—')}<small>${c.llegada_prog ? 'depósito ' + esc(c.llegada_prog) : ''}</small><small>${c.corte ? 'corte ' + esc(c.corte) : 'sin corte'}</small></div>
     <div class="col-cli">
       <div><b>${esc(c.cliente)}</b> ${veh}</div>
       <div class="col-dir">${esc(c.direccion)}${c.localidad ? ' · ' + esc(c.localidad) : ''}</div>
@@ -290,14 +308,14 @@ function colEditar(id) {
     <div class="col-form">
       <div class="field"><label>Estado</label>
         <select id="ce-estado" onchange="colEstadoEdicion(this.value)">
-          ${[['pendiente', 'Por retirar'], ['retirada', 'Retirada, en camino'], ['hecha', 'En la base'], ['no', 'No se hizo']].map(([v, t]) => `<option value="${v}"${c.estado === v ? ' selected' : ''}>${t}</option>`).join('')}
+          ${[['pendiente', 'Por retirar'], ['retirada', 'Retirada, en camino'], ['hecha', 'En el depósito'], ['no', 'No se hizo']].map(([v, t]) => `<option value="${v}"${c.estado === v ? ' selected' : ''}>${t}</option>`).join('')}
         </select></div>
       <div class="field" id="ce-retiro-wrap"${c.estado === 'retirada' || c.estado === 'hecha' ? '' : ' hidden'}><label>Retiró en el cliente</label><input type="time" id="ce-retiro" value="${esc(c.retiro)}"></div>
-      <div class="field" id="ce-llegada-wrap"${c.estado === 'hecha' ? '' : ' hidden'}><label>Llegó a la base</label><input type="time" id="ce-llegada" value="${esc(c.llegada)}"></div>
+      <div class="field" id="ce-llegada-wrap"${c.estado === 'hecha' ? '' : ' hidden'}><label>Llegó al depósito</label><input type="time" id="ce-llegada" value="${esc(c.llegada)}"></div>
       <div class="field" id="ce-motivo-wrap"${c.estado === 'no' ? '' : ' hidden'}><label>Motivo</label>
         <select id="ce-motivo">${COL_MOTIVOS.map(m => `<option${c.motivo === m ? ' selected' : ''}>${m}</option>`).join('')}</select></div>
       <div class="field"><label>Horario de colecta</label><input type="time" id="ce-horario" value="${esc(c.horario)}"></div>
-      <div class="field"><label>Llegada estimada a la base</label><input type="time" id="ce-llegada-prog" value="${esc(c.llegada_prog)}"></div>
+      <div class="field"><label>Llegada estimada al depósito</label><input type="time" id="ce-llegada-prog" value="${esc(c.llegada_prog)}"></div>
       <div class="field"><label>Chofer</label><select id="ce-chofer">${colOpcionesChofer(c.chofer_id)}</select></div>
       <div class="field"><label>Paquetes</label><input type="number" min="0" id="ce-paq" value="${c.paquetes ?? ''}"></div>
       <div class="field"><label>Costo <span class="field-hint">(se calcula solo; si lo cambiás queda fijo)</span></label><input type="number" min="0" step="500" id="ce-costo" value="${c.costo || 0}"></div>
@@ -403,7 +421,7 @@ function colPintarPuntos() {
   const lista = colPuntos.filter(p => (bajas || p.activo) && (!q || normalizar([p.cliente, p.direccion, p.localidad, p.lightdata_nombre].join(' ')).includes(q)));
   if (!lista.length) { $('col-puntos').innerHTML = '<div class="empty-state"><p>No hay clientes de colecta' + (q ? ' con esa búsqueda' : '') + '.</p></div>'; return; }
   $('col-puntos').innerHTML = `<div class="col-tabla-wrap"><table class="col-tabla">
-    <thead><tr><th>Cliente</th><th>Dirección</th><th class="col-ocultar">Km</th><th class="col-ocultar">Colecta → base</th><th>Días</th><th class="col-ocultar">Chofer habitual</th><th class="col-ocultar n">Costo</th><th></th></tr></thead>
+    <thead><tr><th>Cliente</th><th>Dirección</th><th class="col-ocultar">Km</th><th class="col-ocultar">Colecta → depósito</th><th>Días</th><th class="col-ocultar">Chofer habitual</th><th class="col-ocultar n">Costo</th><th></th></tr></thead>
     <tbody>${lista.map(p => {
       const ch = colChofer(p.chofer_id);
       return `<tr class="${p.activo ? '' : 'col-baja'}">
@@ -442,12 +460,12 @@ function colEditarPunto(id) {
       <div class="field"><label>Localidad</label><input type="text" id="cp-localidad" maxlength="80" value="${esc(p.localidad)}"></div>
       <div class="field col-ancho"><label>Dirección *</label><input type="text" id="cp-direccion" maxlength="150" value="${esc(p.direccion)}"></div>
       <div class="field"><label>Horario de colecta</label><input type="time" id="cp-horario" value="${esc(p.horario)}"></div>
-      <div class="field"><label>Llegada estimada a la base</label><input type="time" id="cp-llegada" value="${esc(p.llegada)}"></div>
+      <div class="field"><label>Llegada estimada al depósito</label><input type="time" id="cp-llegada" value="${esc(p.llegada)}"></div>
       <div class="field"><label>Corte del cliente <span class="field-hint">(vacío = sin corte)</span></label><input type="time" id="cp-corte" value="${esc(p.corte)}"></div>
       <div class="field col-ancho"><label>Días que colecta</label>
         <div class="col-dias-elegir">${COL_DIAS.map(([d, t]) => `<label><input type="checkbox" value="${d}"${p.dias.includes(d) ? ' checked' : ''}> ${t}</label>`).join('')}</div></div>
       <div class="field"><label>Chofer habitual</label><select id="cp-chofer" onchange="colSugerirCosto()">${colOpcionesChofer(p.chofer_id)}</select></div>
-      <div class="field"><label>Km desde la base</label><input type="number" step="0.1" min="0" id="cp-km" value="${p.km ?? ''}" oninput="colSugerirCosto()"></div>
+      <div class="field"><label>Km desde el depósito</label><input type="number" step="0.1" min="0" id="cp-km" value="${p.km ?? ''}" oninput="colSugerirCosto()"></div>
       <div class="field"><label>Costo de la colecta <span class="field-hint">(si el chofer la cobra)</span></label>
         <input type="number" step="500" min="0" id="cp-costo" value="${p.costo || 0}"><div class="field-hint" id="cp-costo-hint"></div></div>
       <div class="field"><label>&nbsp;</label><label class="check-fila"><input type="checkbox" id="cp-peaje"${p.peaje ? ' checked' : ''}> Tiene peaje</label></div>
@@ -616,13 +634,13 @@ function colExcel() {
   if (!colResumen.length) return toast('No hay colectas en esas fechas');
   const desde = $('col-res-desde').value, hasta = $('col-res-hasta').value;
   const dd = f => f.split('-').reverse().join('/');
-  const enc = ['Fecha', 'Cliente', 'Dirección', 'Localidad', 'Km', 'Corte', 'Colecta', 'Retiró', 'Llegada estimada', 'Llegó a la base', 'Estado', 'Motivo', 'Chofer', 'Vehículo', 'Paquetes', 'Costo', 'Observación'];
+  const enc = ['Fecha', 'Cliente', 'Dirección', 'Localidad', 'Km', 'Corte', 'Colecta', 'Retiró', 'Llegada estimada', 'Llegó al depósito', 'Estado', 'Motivo', 'Chofer', 'Vehículo', 'Paquetes', 'Costo', 'Observación'];
   const filas = [
     [{ v: `Colectas del ${dd(desde)} al ${dd(hasta)}`, e: 'titulo' }],
     [],
     enc.map(v => ({ v, e: 'encabezado' })),
     ...colResumen.map(c => [dd(c.fecha), c.cliente, c.direccion, c.localidad, c.km ?? '', c.corte, c.horario, c.retiro, c.llegada_prog, c.llegada,
-      { pendiente: 'Por retirar', retirada: 'En camino', hecha: 'En la base', no: 'No se hizo' }[c.estado], c.motivo, c.chofer, COL_VEHICULOS[c.vehiculo] || c.vehiculo,
+      { pendiente: 'Por retirar', retirada: 'En camino', hecha: 'En el depósito', no: 'No se hizo' }[c.estado], c.motivo, c.chofer, COL_VEHICULOS[c.vehiculo] || c.vehiculo,
       c.paquetes ?? '', { v: c.costo || 0, e: 'plata' }, c.obs].map(v => (typeof v === 'object' && v !== null ? v : { v, e: 'celda' }))),
   ];
   const total = colResumen.filter(c => c.estado === 'hecha').reduce((a, c) => a + (c.costo || 0), 0);
