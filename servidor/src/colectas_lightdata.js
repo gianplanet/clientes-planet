@@ -1,6 +1,7 @@
 // Colectas: completar solo desde el Informe de Colecta de Lightdata.
 //
 //   Retiró     = la primera "fecha de colecta" de los paquetes de la tanda
+//   Último paq. = la última (lo que tardó el chofer en el cliente)
 //   Paquetes   = cuántos paquetes tiene la tanda
 //   En la base = cuándo se puso "En planta" un paquete de la tanda (historial)
 //   Chofer     = quién lo retiró (historial), si la colecta no tenía chofer
@@ -43,7 +44,7 @@ function fechaHora(s) {
   return { fecha: `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`, hora: hora(`${m[4]}:${m[5]}`) };
 }
 
-// Paquetes de un cliente en el día → tandas [{ retiro, paquetes, did }]
+// Paquetes de un cliente en el día → tandas [{ retiro, ultimo, paquetes, did }]
 export function tandas(paquetes, fecha) {
   const lista = paquetes.map((p) => ({ ...p, fh: fechaHora(p.fecha_colecta) }))
     .filter((p) => p.fh && p.fh.fecha === fecha)
@@ -52,8 +53,9 @@ export function tandas(paquetes, fecha) {
   let ultima = null;
   for (const p of lista) {
     const m = minutos(p.fh.hora);
-    if (!out.length || m - ultima > GRUPO_MIN) out.push({ retiro: p.fh.hora, paquetes: 0, did: p.did });
+    if (!out.length || m - ultima > GRUPO_MIN) out.push({ retiro: p.fh.hora, ultimo: p.fh.hora, paquetes: 0, did: p.did });
     out[out.length - 1].paquetes++;
+    out[out.length - 1].ultimo = p.fh.hora;
     ultima = m;
   }
   return out;
@@ -73,8 +75,11 @@ export function unirTandas(ts, hist, fecha, tipoExterna = () => 0) {
     if (tipo === 1) { out.externas.push({ ...t, retiro: r.fh.hora, quien: r.quien }); return; }
     const retiro = r ? r.fh.hora : t.retiro;
     const previa = out.find((o) => Math.abs(minutos(o.retiro) - minutos(retiro)) <= MISMA_COLECTA_MIN);
-    if (previa) previa.paquetes += t.paquetes;
-    else out.push({ ...t, retiro });
+    if (previa) {
+      previa.paquetes += t.paquetes;
+      // Si es la misma colecta en dos tandas (no un re-marcado), el último paquete es el de la segunda
+      if (retiro === t.retiro && t.ultimo && minutos(t.ultimo) > minutos(previa.ultimo)) previa.ultimo = t.ultimo;
+    } else out.push({ ...t, retiro, ultimo: retiro === t.retiro ? t.ultimo : retiro });
   });
   out.sort((a, b) => minutos(a.retiro) - minutos(b.retiro));
   return out;
@@ -180,7 +185,7 @@ async function pasoClientes(db, ld, fecha, desde, armarFila) {
       else {
         // No estaba en la lista del día: se agrega ya completa (un solo paso, no quedan filas a medias)
         const punto = ps.find((p) => p.activo) || ps[0];
-        const fila = { ...(await armarFila(punto)), retiro: t.retiro, paquetes: t.paquetes, estado: 'retirada', auto: 1, ld_did: t.did };
+        const fila = { ...(await armarFila(punto)), retiro: t.retiro, ultimo_paq: t.ultimo || '', paquetes: t.paquetes, estado: 'retirada', auto: 1, ld_did: t.did };
         const r = await db.prepare(`INSERT INTO col_colectas (${Object.keys(fila).join(', ')}) VALUES (${Object.keys(fila).map(() => '?').join(', ')})`)
           .bind(...Object.values(fila)).run();
         ops.push(registrar(db, r.meta.last_row_id, 'agregada', null, 'desde Lightdata', ahora));
@@ -188,7 +193,7 @@ async function pasoClientes(db, ld, fecha, desde, armarFila) {
         continue;
       }
       const c = mejor, auto = Number(c.auto) === 1;
-      const cambios = { ld_did: t.did };
+      const cambios = { ld_did: t.did, ultimo_paq: t.ultimo || '' };
       if (auto || !c.retiro) cambios.retiro = t.retiro;
       if (auto || c.paquetes == null) cambios.paquetes = t.paquetes;
       if (c.estado === 'pendiente' || c.estado === 'no') { cambios.estado = 'retirada'; cambios.motivo = ''; }

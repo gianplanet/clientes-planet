@@ -89,7 +89,10 @@ export async function guardarPunto(db, me, p) {
   if (c.chofer_id && !(await db.prepare('SELECT 1 FROM col_choferes WHERE id = ?').bind(c.chofer_id).first())) return err('Chofer no encontrado');
   const cols = Object.keys(c);
   if (id) {
-    const r = await db.prepare(`UPDATE col_puntos SET ${cols.map((k) => k + ' = ?').join(', ')} WHERE id = ?`).bind(...cols.map((k) => c[k]), id).run();
+    // Si cambió la dirección, la ubicación en el mapa ya no sirve (en SQLite el SET compara con lo anterior)
+    const r = await db.prepare(`UPDATE col_puntos SET ${cols.map((k) => k + ' = ?').join(', ')},
+      lat = CASE WHEN direccion = ? AND localidad = ? THEN lat END, lng = CASE WHEN direccion = ? AND localidad = ? THEN lng END WHERE id = ?`)
+      .bind(...cols.map((k) => c[k]), c.direccion, c.localidad, c.direccion, c.localidad, id).run();
     if (!r.meta.changes) return err('Punto de colecta no encontrado');
     await ajustarDiasArmados(db, me, { ...c, id });
     return ok({ id });
@@ -239,6 +242,10 @@ export async function guardarColecta(db, me, p) {
     cambios.chofer_id = ch ? ch.id : null;
     cambios.chofer = ch ? ch.nombre : '';
     cambios.vehiculo = ch ? ch.vehiculo : '';
+    if ((ch ? ch.id : null) !== c.chofer_id) {
+      if (String(c.conf_por || '').startsWith('chofer:')) Object.assign(cambios, { confirmacion: '', conf_motivo: '', conf_por: '' });
+      Object.assign(cambios, { orden: 0, vuelta: 0 });
+    }
     if (!Number(c.costo_manual)) {
       const punto = c.punto_id && await db.prepare('SELECT costo FROM col_puntos WHERE id = ?').bind(c.punto_id).first();
       cambios.costo = costoDe(ch, punto || { costo: 0 });
@@ -276,12 +283,62 @@ export async function guardarColecta(db, me, p) {
   const ops = [
     db.prepare(`UPDATE col_colectas SET ${campos.map((k) => k + ' = ?').join(', ')}, actualizado_por = ?, actualizado_en = ? WHERE id = ?`)
       .bind(...campos.map((k) => cambios[k]), me.usuario, ahora, id),
-    ...campos.filter((k) => !['chofer_id', 'vehiculo', 'costo_manual', 'auto'].includes(k)).map((k) =>
+    ...campos.filter((k) => !['chofer_id', 'vehiculo', 'costo_manual', 'auto', 'conf_motivo', 'conf_por', 'orden', 'vuelta'].includes(k)).map((k) =>
       db.prepare('INSERT INTO col_cambios (colecta_id, campo, antes, despues, usuario, cuando) VALUES (?, ?, ?, ?, ?, ?)')
         .bind(id, k, c[k] == null ? null : String(c[k]), cambios[k] == null ? null : String(cambios[k]), me.usuario, ahora)),
   ];
   await db.batch(ops);
   return ok({ colecta: await db.prepare('SELECT * FROM col_colectas WHERE id = ?').bind(id).first() });
+}
+
+// ── CONFIRMACIÓN ───────────────────────────────────────────
+// La oficina (o el chofer, con por = 'chofer:usuario') confirma o rechaza una colecta.
+// que: 'confirmada' | 'rechazada' | '' (volver a "sin confirmar")
+export async function confirmarColecta(db, me, p, por = me.usuario) {
+  const id = idValido(p.id);
+  const c = id && await db.prepare('SELECT * FROM col_colectas WHERE id = ?').bind(id).first();
+  if (!c) return err('Colecta no encontrada');
+  const que = ['confirmada', 'rechazada', ''].includes(p.que) ? p.que : null;
+  if (que === null) return err('Acción inválida');
+  const motivo = que === 'rechazada' ? texto(p.motivo, 200) : '';
+  if (que === 'rechazada' && !motivo) return err('Contá por qué se rechaza');
+  const ahora = Date.now();
+  await db.batch([
+    db.prepare('UPDATE col_colectas SET confirmacion = ?, conf_motivo = ?, conf_por = ?, conf_en = ? WHERE id = ?')
+      .bind(que, motivo, que ? por : '', que ? ahora : null, id),
+    db.prepare('INSERT INTO col_cambios (colecta_id, campo, antes, despues, usuario, cuando) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(id, 'confirmacion', c.confirmacion || null, (que + (motivo ? ': ' + motivo : '')) || null, me.usuario, ahora),
+  ]);
+  return ok({ colecta: await db.prepare('SELECT * FROM col_colectas WHERE id = ?').bind(id).first() });
+}
+
+// ── RUTA ───────────────────────────────────────────────────
+// Orden de las colectas de un chofer en el día y dónde vuelve al depósito.
+// lista: [{ id, vuelta }] en el orden del recorrido; las que no vienen quedan sin orden.
+export async function guardarRuta(db, p) {
+  const fecha = String(p.fecha || ''), chofer = idValido(p.chofer_id);
+  if (!fechaValida(fecha) || !chofer) return err('Faltan la fecha o el chofer');
+  const lista = Array.isArray(p.lista) ? p.lista.slice(0, 60) : [];
+  const { results } = await db.prepare('SELECT id FROM col_colectas WHERE fecha = ? AND chofer_id = ?').bind(fecha, chofer).all();
+  const suyas = new Set(results.map((r) => r.id));
+  const ids = lista.map((x) => idValido(x && x.id));
+  if (ids.some((x) => !suyas.has(x)) || new Set(ids).size !== ids.length) return err('La ruta tiene colectas que no son de ese chofer ese día');
+  const ops = [db.prepare('UPDATE col_colectas SET orden = 0, vuelta = 0 WHERE fecha = ? AND chofer_id = ?').bind(fecha, chofer)];
+  lista.forEach((x, i) => ops.push(db.prepare('UPDATE col_colectas SET orden = ?, vuelta = ? WHERE id = ?')
+    .bind(i + 1, x.vuelta ? 1 : 0, ids[i])));
+  await db.batch(ops);
+  return ok();
+}
+
+// Ubicación de un cliente de colecta (para el mapa y la ruta)
+export async function ubicarPunto(db, p) {
+  const id = idValido(p.id), lat = Number(p.lat), lng = Number(p.lng);
+  if (!id) return err('Falta el cliente');
+  const borrar = p.lat === null || p.lat === '';
+  if (!borrar && (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180)) return err('Ubicación inválida');
+  const r = await db.prepare('UPDATE col_puntos SET lat = ?, lng = ? WHERE id = ?').bind(borrar ? null : lat, borrar ? null : lng, id).run();
+  if (!r.meta.changes) return err('Cliente no encontrado');
+  return ok();
 }
 
 // ── RESUMEN ────────────────────────────────────────────────

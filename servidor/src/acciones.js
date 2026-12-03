@@ -23,6 +23,7 @@ import { guardarSuscripcion, borrarSuscripcion, avisarA } from './push.js';
 import { listarCobros, traerCobros, marcarCobro } from './cobros.js';
 import {
   datosColectas, guardarChofer, guardarPunto, verDia, agregarColecta, quitarColecta, guardarColecta, resumenColectas, filaNueva,
+  confirmarColecta, guardarRuta, ubicarPunto,
 } from './colectas.js';
 import { traerDeLightdata } from './colectas_lightdata.js';
 import { lightdataColectas, ubicacionesLightdata } from './lightdata.js';
@@ -89,9 +90,9 @@ const ACCIONES = {
   // Colectas
   col_datos: {
     acceso: 'colectas',
-    fn: async ({ db }) => {
+    fn: async ({ db, env }) => {
       const r = await datosColectas(db);
-      return r.ok ? { ...r, accesos: await accesosDeChoferes(db) } : r;
+      return r.ok ? { ...r, accesos: await accesosDeChoferes(db), deposito: env.DEPOSITO || '' } : r;
     },
   },
   col_dia: { acceso: 'colectas', fn: ({ db, me, p }) => verDia(db, me, p) },
@@ -128,9 +129,12 @@ const ACCIONES = {
   col_acceso: { acceso: 'colectas', fn: ({ db, p }) => crearAcceso(db, p) },
   col_quitar_acceso: { acceso: 'colectas', fn: ({ db, p }) => quitarAcceso(db, p) },
   col_mapa: { acceso: 'colectas', fn: ({ db, env }) => mapaChoferes(db, env, () => ubicacionesLightdata(env)) },
+  col_confirmar: { acceso: 'colectas', fn: ({ db, me, p }) => confirmarColecta(db, me, p) },
+  col_ruta: { acceso: 'colectas', fn: ({ db, p }) => guardarRuta(db, p) },
+  col_ubicar_punto: { acceso: 'colectas', fn: ({ db, p }) => ubicarPunto(db, p) },
 
   // Perfil del chofer
-  chf_dia: { acceso: 'chofer', fn: ({ db, me, p }) => miDia(db, me, p) },
+  chf_dia: { acceso: 'chofer', fn: ({ db, env, me, p }) => miDia(db, env, me, p) },
   chf_marcar: { acceso: 'chofer', fn: ({ db, env, me, p }) => marcar(db, env, me, p) },
   chf_ubicacion: { acceso: 'chofer', fn: ({ db, me, p }) => guardarUbicacion(db, me, p) },
   // Completa retiro, paquetes y En planta desde el Informe de Colecta (de a pasos)

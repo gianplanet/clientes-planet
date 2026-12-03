@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="Planet">
 <link rel="apple-touch-icon" href="logo.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap">
-<link rel="stylesheet" href="css/portal.css?v=26">
+<link rel="stylesheet" href="css/portal.css?v=27">
 </head>
 <body>
 
@@ -280,6 +280,7 @@
             <button class="col-tab on" data-v="dia" onclick="colVista('dia')">Día</button>
             <button class="col-tab" data-v="clientes" onclick="colVista('clientes')">Clientes de colecta</button>
             <button class="col-tab" data-v="choferes" onclick="colVista('choferes')">Choferes</button>
+            <button class="col-tab" data-v="rutas" onclick="colVista('rutas')">Rutas</button>
             <button class="col-tab" data-v="resumen" onclick="colVista('resumen')">Resumen</button>
             <button class="col-tab" data-v="mapa" onclick="colVista('mapa')">Mapa</button>
           </div>
@@ -341,6 +342,24 @@
             <div class="col-mapa-caja">
               <div id="col-mapa"></div>
               <div id="col-mapa-lista"></div>
+            </div>
+          </div>
+
+          <div class="col-vista" id="col-v-rutas">
+            <div class="col-top">
+              <span class="field-hint">Ruta de <b id="ruta-fecha">—</b> (el día elegido en "Día"). Elegí el chofer:</span>
+            </div>
+            <div class="client-filter" id="ruta-choferes"></div>
+            <div class="col-top" id="ruta-acciones" hidden>
+              <button class="btn-chico" onclick="rutaSugerir()" title="Ordena por horario y cercanía, y marca cuándo volver al depósito">✨ Sugerir ruta</button>
+              <button class="btn-chico" onclick="rutaArmarLista()" title="Vuelve a la ruta guardada">Deshacer cambios</button>
+              <button class="btn-chico primario" id="ruta-guardar" onclick="rutaGuardar(this)">Guardar ruta</button>
+              <span id="ruta-gmaps"></span>
+            </div>
+            <div class="ruta-aviso" id="ruta-aviso"></div>
+            <div class="ruta-caja">
+              <div id="ruta-lista"></div>
+              <div id="ruta-mapa"></div>
             </div>
           </div>
 
@@ -538,8 +557,9 @@
 <script src="js/metricas.js?v=14"></script>
 <script src="js/xlsx.js?v=16"></script>
 <script src="js/cobros.js?v=22"></script>
-<script src="js/colectas.js?v=9"></script>
-<script src="js/chofer.js?v=2"></script>
+<script src="js/colectas.js?v=10"></script>
+<script src="js/chofer.js?v=3"></script>
+<script src="js/rutas.js?v=1"></script>
 <script src="js/notas.js?v=13"></script>
 <script src="js/guia.js?v=13"></script>
 <script src="js/admin.js?v=19"></script>

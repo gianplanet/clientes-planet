@@ -81,6 +81,7 @@ async function colCargarDatos() {
   const res = await api({ action: 'col_datos' });
   if (!res.ok) { toast('Error: ' + (res.error || 'No se pudieron cargar los clientes de colecta')); return; }
   colChoferes = res.choferes; colPuntos = res.puntos; colTarifas = res.tarifas; colAccesos = res.accesos || {};
+  window.COL_DEPOSITO = res.deposito || '';
   if (colVistaActual === 'clientes') colPintarPuntos();
   if (colVistaActual === 'choferes') colPintarChoferes();
 }
@@ -92,6 +93,7 @@ function colVista(v) {
   if (v === 'dia' && colFecha) colCargarDia();
   if (v === 'clientes') colPintarPuntos();
   if (v === 'choferes') colPintarChoferes();
+  if (v === 'rutas') colCargarRutas();
   if (v === 'resumen') { if (!$('col-res-desde').value) colAtajoResumen('semana'); else colCargarResumen(); }
   clearInterval(colMapaTimer);
   if (v === 'mapa') { colCargarMapa(); colMapaTimer = setInterval(() => { if (!document.hidden && colVistaActual === 'mapa') colCargarMapa(); }, 2 * 60000); }
@@ -231,11 +233,15 @@ function colPintarDia() {
   ].map(([n, t, cls]) => `<div class="col-stat ${cls}"><b>${n}</b><span>${t}</span></div>`).join('');
   if (colFecha === colHoy()) { $('sb-colectas').textContent = pend; $('sb-colectas').hidden = !pend; }
 
-  $('col-filtros').innerHTML = [['todas', 'Todas', tot], ['pendiente', 'Por retirar', pend], ['retirada', 'En camino', enCamino], ['hecha', 'En el depósito', hechas], ['no', 'No se hicieron', no]]
+  const sinConf = colDia.filter(c => c.estado === 'pendiente' && !c.confirmacion).length;
+  const rechazadas = colDia.filter(c => c.confirmacion === 'rechazada').length;
+  $('col-filtros').innerHTML = [['todas', 'Todas', tot], ['pendiente', 'Por retirar', pend], ['retirada', 'En camino', enCamino], ['hecha', 'En el depósito', hechas], ['no', 'No se hicieron', no], ['sinconf', 'Sin confirmar', sinConf], ['rechazada', 'Rechazadas', rechazadas]]
     .map(([k, t, n]) => `<button class="client-chip${colFiltro === k ? ' active' : ''}" onclick="colFiltro='${k}'; colPintarDia()">${t} <span class="col-chip-n">${n}</span></button>`).join('');
 
   const q = normalizar($('col-busca-dia').value);
-  const lista = colDia.filter(c => (colFiltro === 'todas' || c.estado === colFiltro)
+  const enFiltro = c => colFiltro === 'todas' || (colFiltro === 'sinconf' ? c.estado === 'pendiente' && !c.confirmacion
+    : colFiltro === 'rechazada' ? c.confirmacion === 'rechazada' : c.estado === colFiltro);
+  const lista = colDia.filter(c => enFiltro(c)
     && (!q || normalizar([c.cliente, c.direccion, c.localidad, c.chofer, c.ld_chofer].join(' ')).includes(q)));
   if (!tot) {
     const pasado = colFecha < colHoy();
@@ -253,26 +259,59 @@ function colOpcionesChofer(sel) {
     `<option value="${c.id}"${c.id === sel ? ' selected' : ''}>${esc(c.nombre)}${c.flete ? ' (flete)' : ''}</option>`).join('');
 }
 
+// "→ 13:52 (12 min)": del primer al último paquete colectado (Lightdata)
+function colTramo(c) {
+  const a = colMin(c.retiro), b = colMin(c.ultimo_paq);
+  if (a == null || b == null || b <= a) return '';
+  return ` → ${esc(c.ultimo_paq)} <small>(${b - a} min)</small>`;
+}
+
+// Confirmación: sin confirmar / confirmada / rechazada (la oficina o el chofer)
+function colConfHtml(c) {
+  if (c.estado === 'no') return '';
+  const quien = String(c.conf_por || '').startsWith('chofer:') ? 'el chofer' : '';
+  const titulo = c.confirmacion === 'rechazada' ? `Rechazada${quien ? ' por ' + quien : ''}: ${c.conf_motivo}` : c.confirmacion === 'confirmada' ? `Confirmada${quien ? ' por ' + quien : ''}` : 'Sin confirmar';
+  return `<select class="col-conf ${esc(c.confirmacion || 'sin')}" onchange="colConfirmar(${c.id}, this)" title="${esc(titulo)}" aria-label="Confirmación">
+    <option value=""${!c.confirmacion ? ' selected' : ''}>Sin confirmar</option>
+    <option value="confirmada"${c.confirmacion === 'confirmada' ? ' selected' : ''}>✓ Confirmada</option>
+    <option value="rechazada"${c.confirmacion === 'rechazada' ? ' selected' : ''}>✗ Rechazada</option></select>`;
+}
+async function colConfirmar(id, sel) {
+  const que = sel.value;
+  let motivo = '';
+  if (que === 'rechazada') {
+    motivo = (prompt('¿Por qué se rechaza? (ej: el cliente no tiene paquetes)') || '').trim();
+    if (!motivo) { colPintarDia(); return; }
+  }
+  const res = await api({ action: 'col_confirmar', id, que, motivo });
+  if (!res.ok) { toast('Error: ' + (res.error || 'No se pudo guardar')); colPintarDia(); return; }
+  const i = colDia.findIndex(x => x.id === id);
+  if (i >= 0) colDia[i] = res.colecta;
+  colPintarDia();
+}
+
 function colFilaHtml(c) {
   const cls = c.estado === 'hecha' ? (colTarde(c) ? 'hecha tarde' : 'hecha') : c.estado === 'no' ? 'no' : c.estado === 'retirada' ? 'camino' : '';
   const veh = c.vehiculo ? `<span class="col-tag ${esc(c.vehiculo)}">${esc(COL_VEHICULOS[c.vehiculo] || c.vehiculo)}</span>` : '';
   let accion;
-  const retiro = c.retiro ? `<span class="col-hito">Retiró ${esc(c.retiro)}</span>` : '';
+  const retiro = c.retiro ? `<span class="col-hito">Retiró ${esc(c.retiro)}${colTramo(c)}</span>` : '';
   if (c.estado === 'hecha') accion = `${retiro}<button class="btn-chico col-hecho" onclick="colEditar(${c.id})" title="Corregir">✓ En depósito ${esc(c.llegada)}</button>`;
   else if (c.estado === 'no') accion = `<button class="btn-chico peligro" onclick="colEditar(${c.id})" title="Corregir">✗ ${esc(c.motivo)}</button>`;
   else if (c.estado === 'retirada') accion = `${retiro}<button class="btn-chico col-llego" onclick="colEnBase(${c.id}, this)">Llegó al depósito</button>`;
   else accion = `<button class="btn-chico col-retiro" onclick="colRetiro(${c.id}, this)">Retiró</button>
       <select class="col-motivo" onchange="colNoSeHizo(${c.id}, this)" aria-label="No se hizo">
         <option value="">No se hizo…</option>${COL_MOTIVOS.map(m => `<option>${m}</option>`).join('')}</select>`;
-  return `<div class="col-fila ${cls}" data-id="${c.id}">
+  return `<div class="col-fila ${cls}${c.confirmacion === 'rechazada' ? ' rechazada' : ''}" data-id="${c.id}">
     <div class="col-hora">${esc(c.horario || '—')}<small>${c.llegada_prog ? 'depósito ' + esc(c.llegada_prog) : ''}</small><small>${c.corte ? 'corte ' + esc(c.corte) : 'sin corte'}</small></div>
     <div class="col-cli">
       <div><b>${esc(c.cliente)}</b> ${veh}</div>
       <div class="col-dir">${esc(c.direccion)}${c.localidad ? ' · ' + esc(c.localidad) : ''}</div>
       ${c.problema ? `<div class="col-problema">⚠ El chofer avisó: ${esc(c.problema)}</div>` : ''}
+      ${c.confirmacion === 'rechazada' ? `<div class="col-problema">✗ Rechazada${String(c.conf_por || '').startsWith('chofer:') ? ' por el chofer' : ''}: ${esc(c.conf_motivo)}</div>` : ''}
       <div class="col-meta">${c.km != null ? esc(c.km) + ' km · ' : ''}${c.costo ? colPlata(c.costo) : 'sin costo'}${c.obs ? ' · ' + esc(c.obs) : ''}${c.visto_en ? ` · <span class="col-visto" title="El chofer la vio en su celular">👁 ${new Date(c.visto_en).toLocaleTimeString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false })}</span>` : ''}${Number(c.auto) === 1 ? ' · <span class="col-auto" title="Retiró, paquetes y llegada vienen de Lightdata">⚡ Lightdata</span>' : ''}${c.ld_chofer && c.ld_chofer !== c.chofer ? ` · <span class="col-auto" title="Según Lightdata">retiró ${esc(c.ld_chofer)}</span>` : ''}</div>
     </div>
     <div class="col-acc">
+      ${colConfHtml(c)}
       <select class="col-chofer" onchange="colGuardar(${c.id}, { chofer_id: this.value })" aria-label="Chofer">${colOpcionesChofer(c.chofer_id)}</select>
       <input class="col-paq" type="number" min="0" inputmode="numeric" placeholder="paq." value="${c.paquetes ?? ''}"
              onchange="colGuardar(${c.id}, { paquetes: this.value })" aria-label="Paquetes">
@@ -634,18 +673,20 @@ function colExcel() {
   if (!colResumen.length) return toast('No hay colectas en esas fechas');
   const desde = $('col-res-desde').value, hasta = $('col-res-hasta').value;
   const dd = f => f.split('-').reverse().join('/');
-  const enc = ['Fecha', 'Cliente', 'Dirección', 'Localidad', 'Km', 'Corte', 'Colecta', 'Retiró', 'Llegada estimada', 'Llegó al depósito', 'Estado', 'Motivo', 'Chofer', 'Vehículo', 'Paquetes', 'Costo', 'Observación'];
+  const enc = ['Fecha', 'Cliente', 'Dirección', 'Localidad', 'Km', 'Corte', 'Colecta', 'Retiró', 'Último paquete', 'Min. en cliente', 'Llegada estimada', 'Llegó al depósito', 'Estado', 'Confirmación', 'Motivo', 'Chofer', 'Vehículo', 'Paquetes', 'Costo', 'Observación'];
+  const enCliente = c => { const a = colMin(c.retiro), b = colMin(c.ultimo_paq); return a != null && b != null && b > a ? b - a : ''; };
+  const confTxt = c => c.confirmacion === 'confirmada' ? 'Confirmada' : c.confirmacion === 'rechazada' ? `Rechazada: ${c.conf_motivo}` : '';
   const filas = [
     [{ v: `Colectas del ${dd(desde)} al ${dd(hasta)}`, e: 'titulo' }],
     [],
     enc.map(v => ({ v, e: 'encabezado' })),
-    ...colResumen.map(c => [dd(c.fecha), c.cliente, c.direccion, c.localidad, c.km ?? '', c.corte, c.horario, c.retiro, c.llegada_prog, c.llegada,
-      { pendiente: 'Por retirar', retirada: 'En camino', hecha: 'En el depósito', no: 'No se hizo' }[c.estado], c.motivo, c.chofer, COL_VEHICULOS[c.vehiculo] || c.vehiculo,
+    ...colResumen.map(c => [dd(c.fecha), c.cliente, c.direccion, c.localidad, c.km ?? '', c.corte, c.horario, c.retiro, c.ultimo_paq || '', enCliente(c), c.llegada_prog, c.llegada,
+      { pendiente: 'Por retirar', retirada: 'En camino', hecha: 'En el depósito', no: 'No se hizo' }[c.estado], confTxt(c), c.motivo, c.chofer, COL_VEHICULOS[c.vehiculo] || c.vehiculo,
       c.paquetes ?? '', { v: c.costo || 0, e: 'plata' }, c.obs].map(v => (typeof v === 'object' && v !== null ? v : { v, e: 'celda' }))),
   ];
   const total = colResumen.filter(c => c.estado === 'hecha').reduce((a, c) => a + (c.costo || 0), 0);
-  filas.push([{ v: 'Total', e: 'total' }, ...Array(14).fill({ v: '', e: 'total' }), { v: total, e: 'totalPlata' }, { v: '', e: 'total' }]);
-  const blob = crearXlsx({ nombre: 'Colectas', anchos: [11, 22, 28, 16, 6, 7, 8, 8, 9, 9, 11, 14, 22, 11, 9, 11, 30], filas, combinar: ['A1:Q1'], horizontal: true });
+  filas.push([{ v: 'Total', e: 'total' }, ...Array(17).fill({ v: '', e: 'total' }), { v: total, e: 'totalPlata' }, { v: '', e: 'total' }]);
+  const blob = crearXlsx({ nombre: 'Colectas', anchos: [11, 22, 28, 16, 6, 7, 8, 8, 9, 8, 9, 9, 11, 18, 14, 22, 11, 9, 11, 30], filas, combinar: ['A1:T1'], horizontal: true });
   descargarArchivo(blob, `Colectas ${desde} a ${hasta}.xlsx`);
 }
 

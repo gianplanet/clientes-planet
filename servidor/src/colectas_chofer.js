@@ -6,13 +6,14 @@
 import { ok, err } from './http.js';
 import { hashPassword } from './auth.js';
 import { texto, idValido } from './util.js';
-import { verDia, guardarColecta, hoyAR } from './colectas.js';
+import { verDia, guardarColecta, confirmarColecta, hoyAR } from './colectas.js';
 import { avisarA } from './push.js';
 import { normalizar } from './colectas_lightdata.js';
 
 // Lo que ve el chofer de cada colecta (sin costos ni nada de otros)
 const CAMPOS_CHOFER = ['id', 'fecha', 'cliente', 'direccion', 'localidad', 'corte', 'horario', 'llegada_prog',
-  'estado', 'motivo', 'retiro', 'llegada', 'paquetes', 'obs', 'problema', 'visto_en'];
+  'estado', 'motivo', 'retiro', 'llegada', 'paquetes', 'obs', 'problema', 'visto_en',
+  'confirmacion', 'conf_motivo', 'conf_por', 'orden', 'vuelta', 'lat', 'lng'];
 const paraChofer = (c) => Object.fromEntries(CAMPOS_CHOFER.map((k) => [k, c[k] ?? null]));
 const horaAR = (ms = Date.now()) => new Date(ms - 3 * 3600000).toISOString().slice(11, 16);
 
@@ -23,12 +24,20 @@ async function miColecta(db, me, id) {
 }
 
 // Las colectas del chofer en el día (por defecto hoy). Marca las que ve por primera vez.
-export async function miDia(db, me, p) {
+export async function miDia(db, env, me, p) {
   if (!me.col_chofer_id) return err('Tu usuario no está vinculado a un chofer. Avisale a la oficina.');
   const fecha = String(p.fecha || hoyAR());
   const dia = await verDia(db, me, { fecha });   // arma el día si hace falta
   if (!dia.ok) return dia;
-  const mias = dia.colectas.filter((c) => c.chofer_id === me.col_chofer_id);
+  // En el orden de la ruta (si la oficina la armó); si no, por horario. Con la ubicación del cliente.
+  const mias = dia.colectas.filter((c) => c.chofer_id === me.col_chofer_id)
+    .sort((a, b) => (a.orden || 1e9) - (b.orden || 1e9) || String(a.horario || '99').localeCompare(String(b.horario || '99')));
+  const ids = [...new Set(mias.map((c) => c.punto_id).filter(Boolean))];
+  if (ids.length) {
+    const { results: pts } = await db.prepare(`SELECT id, lat, lng FROM col_puntos WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all();
+    const pos = Object.fromEntries(pts.map((x) => [x.id, x]));
+    for (const c of mias) if (pos[c.punto_id]) { c.lat = pos[c.punto_id].lat; c.lng = pos[c.punto_id].lng; }
+  }
   const nuevas = mias.filter((c) => !c.visto_en && c.estado !== 'hecha');
   if (nuevas.length) {
     const ahora = Date.now();
@@ -36,7 +45,7 @@ export async function miDia(db, me, p) {
     nuevas.forEach((c) => { c.visto_en = ahora; });
   }
   const chofer = await db.prepare('SELECT nombre FROM col_choferes WHERE id = ?').bind(me.col_chofer_id).first();
-  return ok({ fecha, hoy: dia.hoy, chofer: chofer ? chofer.nombre : '', colectas: mias.map(paraChofer) });
+  return ok({ fecha, hoy: dia.hoy, chofer: chofer ? chofer.nombre : '', deposito: env.DEPOSITO || '', colectas: mias.map(paraChofer) });
 }
 
 // "Retiré" / "Llegué a la base" / "Deshacer" / avisar un problema
@@ -47,7 +56,11 @@ export async function marcar(db, env, me, p) {
   if (p.que === 'retire') r = await guardarColecta(db, me, { id: c.id, estado: 'retirada', retiro: c.retiro || horaAR() });
   else if (p.que === 'base') r = await guardarColecta(db, me, { id: c.id, estado: 'hecha', retiro: c.retiro || horaAR(), llegada: horaAR() });
   else if (p.que === 'deshacer') r = await guardarColecta(db, me, { id: c.id, estado: c.estado === 'hecha' ? 'retirada' : 'pendiente' });
-  else if (p.que === 'problema') {
+  else if (p.que === 'aceptar') r = await confirmarColecta(db, me, { id: c.id, que: 'confirmada' }, 'chofer:' + me.usuario);
+  else if (p.que === 'rechazar') {
+    r = await confirmarColecta(db, me, { id: c.id, que: 'rechazada', motivo: p.texto }, 'chofer:' + me.usuario);
+    if (r.ok) await avisarOficina(env, { titulo: `${me.nombre} rechazó ${c.cliente}`, cuerpo: texto(p.texto, 200) });
+  } else if (p.que === 'problema') {
     const t = texto(p.texto, 300);
     if (!t) return err('Contá qué pasó');
     const ahora = Date.now();

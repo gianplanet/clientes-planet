@@ -252,9 +252,9 @@ describe('colectas: completar desde Lightdata', () => {
     const t = tandas([['1', '11:10'], ['2', '11:05'], ['3', '15:20'], ['4', '11:20'], ['5', '09:00']].map(([did, h]) => ({ did, fecha_colecta: `30/11/2026 ${h}` }))
       .concat([{ did: 9, fecha_colecta: '29/11/2026 11:00' }]), f);
     expect(t).toEqual([
-      { retiro: '09:00', paquetes: 1, did: '5' },
-      { retiro: '11:05', paquetes: 3, did: '2' },
-      { retiro: '15:20', paquetes: 1, did: '3' },
+      { retiro: '09:00', ultimo: '09:00', paquetes: 1, did: '5' },
+      { retiro: '11:05', ultimo: '11:20', paquetes: 3, did: '2' },
+      { retiro: '15:20', ultimo: '15:20', paquetes: 1, did: '3' },
     ]);
   });
 
@@ -268,7 +268,7 @@ describe('colectas: completar desde Lightdata', () => {
     ];
     expect([...unirTandas(ts, hist, f)]).toEqual([
       { retiro: '11:10', paquetes: 270, did: 1 },
-      { retiro: '13:12', paquetes: 40, did: 2 },
+      { retiro: '13:12', ultimo: '13:12', paquetes: 40, did: 2 },
     ]);
   });
 
@@ -285,6 +285,7 @@ describe('colectas: completar desde Lightdata', () => {
     expect(r.ok).toBe(true);
     const lista = (await colectas({ action: 'col_dia', fecha: dia })).colectas;
     const anika = lista.filter((c) => c.cliente === 'Anika Shop');
+    expect(anika.map((c) => c.ultimo_paq)).toEqual(['11:12', '16:45']);
     expect(anika.map((c) => [c.horario, c.retiro, c.paquetes, c.llegada, c.estado, c.ld_chofer])).toEqual([
       ['11:00', '11:10', 2, '12:05', 'hecha', 'Alejandro Polimeni'],
       ['11:00', '16:40', 3, '17:30', 'hecha', 'Carlos Rodriguez'],   // la segunda tanda no estaba: se agregó
@@ -443,5 +444,37 @@ describe('colectas: perfil del chofer', () => {
     expect((await colectas({ action: 'col_acceso', chofer_id: moto, usuario: 'carlitos', password: 'otra1234' })).ok).toBe(true);
     expect((await colectas({ action: 'col_datos' })).accesos).toEqual({ [moto]: 'carlitos' });
     expect(await colectas({ action: 'col_acceso', chofer_id: moto, usuario: 'ana.planet', password: 'otra1234' })).toMatchObject({ ok: false, error: 'Ese usuario ya existe' });
+  });
+
+  it('confirmar y rechazar (oficina y chofer) y la ruta del chofer', async () => {
+    const { chofer, colectas, dia, moto, anika } = await conChofer();
+    let lista = (await colectas({ action: 'col_dia', fecha: dia })).colectas;
+    const nume = lista.find((c) => c.chofer_id === moto);
+    // La oficina confirma; rechazar pide motivo
+    expect((await colectas({ action: 'col_confirmar', id: nume.id, que: 'confirmada' })).colecta).toMatchObject({ confirmacion: 'confirmada', conf_por: 'carla.colectas' });
+    expect((await colectas({ action: 'col_confirmar', id: nume.id, que: 'rechazada' })).error).toMatch(/por qué/);
+    // El chofer la rechaza con motivo: queda marcado que fue él
+    const r = await chofer({ action: 'chf_marcar', id: nume.id, que: 'rechazar', texto: 'No llego a esa hora' });
+    expect(r.colecta).toMatchObject({ confirmacion: 'rechazada', conf_motivo: 'No llego a esa hora', conf_por: 'chofer:carlos.rodriguez' });
+    // Ruta: la oficina ordena las colectas del chofer y marca la vuelta al depósito
+    const otra = (await colectas({ action: 'col_agregar', fecha: dia, punto_id: anika, chofer_id: moto })).id;
+    expect((await colectas({ action: 'col_ruta', fecha: dia, chofer_id: moto, lista: [{ id: otra, vuelta: true }, { id: nume.id }] })).ok).toBe(true);
+    expect((await colectas({ action: 'col_ruta', fecha: dia, chofer_id: moto, lista: [{ id: 999999 }] })).ok).toBe(false);
+    const mio = await chofer({ action: 'chf_dia', fecha: dia });
+    expect(mio.colectas.map((c) => [c.id, c.orden, c.vuelta])).toEqual([[otra, 1, 1], [nume.id, 2, 0]]);
+    // Al pasarla a otro chofer se borra el rechazo del chofer y sale de la ruta
+    await colectas({ action: 'col_guardar', id: nume.id, chofer_id: '' });
+    lista = (await colectas({ action: 'col_dia', fecha: dia })).colectas;
+    expect(lista.find((c) => c.id === nume.id)).toMatchObject({ confirmacion: '', orden: 0 });
+    // Ubicación del cliente; si cambia la dirección se borra
+    expect((await colectas({ action: 'col_ubicar_punto', id: anika, lat: -34.6, lng: -58.45 })).ok).toBe(true);
+    let p = (await colectas({ action: 'col_datos' })).puntos.find((x) => x.id === anika);
+    expect([p.lat, p.lng]).toEqual([-34.6, -58.45]);
+    await colectas({ action: 'col_punto', ...p, notas: 'timbre 2' });
+    p = (await colectas({ action: 'col_datos' })).puntos.find((x) => x.id === anika);
+    expect(p.lat).toBe(-34.6);
+    await colectas({ action: 'col_punto', ...p, direccion: 'Otra 123' });
+    p = (await colectas({ action: 'col_datos' })).puntos.find((x) => x.id === anika);
+    expect(p.lat).toBeNull();
   });
 });

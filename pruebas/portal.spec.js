@@ -367,7 +367,7 @@ test('Planet: métricas, post-its y administración', async ({ browser }) => {
   await expect(fila).toBeVisible();
   await fila.getByRole('button', { name: 'Editar' }).click();
   await planet.fill('#eu-nombre', 'Nombre cambiado');
-  await planet.click('text=Guardar');
+  await planet.click('.admin-botones >> text=Guardar');
   await expect(planet.locator('.fila-usuario', { hasText: usuario })).toContainText('Nombre cambiado');
   await planet.locator('.fila-usuario', { hasText: usuario }).getByRole('button', { name: 'Eliminar' }).click();
   await expect(planet.locator('.fila-usuario', { hasText: usuario })).toHaveCount(0);

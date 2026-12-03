@@ -9,6 +9,7 @@ const CHF_REFRESCO_MS = 60000;
 const CHF_UBIC_CADA_MS = 2 * 60000;       // como mucho una ubicación cada 2 minutos…
 const CHF_UBIC_METROS = 150;              // …o antes, si se movió más de 150 m
 const CHF_PROBLEMAS = ['No tiene paquetes', 'Está cerrado', 'No me atienden', 'Faltan paquetes', 'Llego tarde'];
+const CHF_RECHAZOS = ['No llego a ese horario', 'Estoy lejos', 'No entra en el vehículo', 'Problema con el vehículo'];
 
 let chfDatos = null;
 let chfTimer = null;
@@ -59,11 +60,28 @@ function chfPintar() {
   $('chf-titulo').textContent = `${dia} ${d.getUTCDate()}/${d.getUTCMonth() + 1}`;
   $('chf-resumen').textContent = !lista.length ? 'No tenés colectas asignadas por ahora.'
     : `${lista.length} colecta${lista.length === 1 ? '' : 's'} · ${hechas} en el depósito`;
-  $('chf-lista').innerHTML = lista.map(chfTarjeta).join('')
+  const conRuta = lista.some(c => Number(c.orden) > 0);
+  $('chf-lista').innerHTML = (lista.length ? chfBotonRuta() : '') + lista.map((c, i) => chfTarjeta(c, conRuta ? i + 1 : 0)
+      + (conRuta && Number(c.vuelta) && i < lista.length - 1 ? '<div class="chf-vuelta">🏠 Volvé al depósito a descargar</div>' : '')).join('')
     || '<div class="empty-state"><p>Cuando la oficina te asigne una colecta, aparece acá y te llega un aviso.</p></div>';
 }
 
-function chfTarjeta(c) {
+// Google Maps con las próximas paradas pendientes hasta la siguiente vuelta, y el depósito al final
+function chfBotonRuta() {
+  const pend = [];
+  for (const c of chfDatos.colectas) {
+    if (c.estado === 'pendiente' && c.confirmacion !== 'rechazada' && c.lat != null && c.lng != null) pend.push(c);
+    if (pend.length && Number(c.vuelta)) break;
+  }
+  if (!pend.length) return '';
+  const dep = String(chfDatos.deposito || '');
+  const destino = dep || `${pend[pend.length - 1].lat},${pend[pend.length - 1].lng}`;
+  const paradas = (dep ? pend : pend.slice(0, -1)).slice(0, 9).map(c => `${c.lat},${c.lng}`).join('|');
+  const url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destino)}&travelmode=driving${paradas ? '&waypoints=' + encodeURIComponent(paradas) : ''}`;
+  return `<a class="chf-boton mapa chf-ruta-btn" href="${url}" target="_blank" rel="noopener">🗺 Abrir el recorrido en Google Maps (${pend.length} parada${pend.length === 1 ? '' : 's'}${dep ? ' y vuelta al depósito' : ''})</a>`;
+}
+
+function chfTarjeta(c, n) {
   const destino = encodeURIComponent([c.direccion, c.localidad, 'Buenos Aires'].filter(Boolean).join(', '));
   let estado, botones;
   if (c.estado === 'hecha') {
@@ -77,16 +95,23 @@ function chfTarjeta(c) {
     botones = '';
   } else {
     estado = '<span class="chf-estado">Por retirar</span>';
-    botones = `<button class="chf-boton retiro" onclick="chfMarcar(${c.id}, 'retire', this)">Retiré</button>`;
+    botones = c.confirmacion === 'rechazada' ? ''
+      : c.confirmacion === 'confirmada' ? `<button class="chf-boton retiro" onclick="chfMarcar(${c.id}, 'retire', this)">Retiré</button>`
+      : `<button class="chf-boton retiro" onclick="chfMarcar(${c.id}, 'aceptar', this)">Acepto</button>
+         <button class="chf-boton rechazar" onclick="chfRechazar(${c.id})">No puedo</button>`;
   }
+  const conf = c.estado !== 'pendiente' || !c.confirmacion ? ''
+    : c.confirmacion === 'confirmada' ? '<div class="chf-conf confirmada">✓ Confirmada</div>'
+    : `<div class="chf-conf rechazada">✗ ${String(c.conf_por || '').startsWith('chofer:') ? 'La rechazaste' : 'Rechazada por la oficina'}: ${esc(c.conf_motivo)}</div>`;
   return `<div class="chf-tarjeta ${esc(c.estado)}">
     <div class="chf-cab">
       <div class="chf-hora">${esc(c.horario || '—')}</div>
-      <div class="chf-cli"><b>${esc(c.cliente)}</b>
+      <div class="chf-cli"><b>${n ? `<span class="chf-orden">${n}</span>` : ''}${esc(c.cliente)}</b>
         <div>${esc(c.direccion)}${c.localidad ? ' · ' + esc(c.localidad) : ''}</div>
         <div class="chf-meta">${c.corte ? 'Corte ' + esc(c.corte) : 'Sin corte'}${c.llegada_prog ? ' · en el depósito ' + esc(c.llegada_prog) : ''}${c.paquetes != null ? ' · ' + c.paquetes + ' paquetes' : ''}</div>
         ${c.obs ? `<div class="chf-obs">📝 ${esc(c.obs)}</div>` : ''}
         ${c.problema ? `<div class="chf-problema">⚠ Avisaste: ${esc(c.problema)}</div>` : ''}
+        ${conf}
       </div>
     </div>
     <div class="chf-pie">${estado}</div>
@@ -104,10 +129,11 @@ async function chfMarcar(id, que, btn) {
   listo();
   if (!res.ok) return toast('Error: ' + (res.error || 'No se pudo guardar'));
   const i = chfDatos.colectas.findIndex(c => c.id === id);
-  if (i >= 0) chfDatos.colectas[i] = res.colecta;
+  if (i >= 0) { const v = chfDatos.colectas[i]; chfDatos.colectas[i] = { ...res.colecta, lat: v.lat, lng: v.lng }; }
   chfPintar();
   if (que === 'retire') toast('✓ Retirada a las ' + chfHora());
   if (que === 'base') toast('✓ En el depósito');
+  if (que === 'aceptar') toast('✓ Le avisamos a la oficina que la hacés');
   chfMandarUbicacion(true);
 }
 
@@ -122,6 +148,31 @@ function chfProblema(id) {
       <button class="btn-chico primario" onclick="chfMandarProblema(${id}, this)">Avisar</button>
     </div>`;
   abrirModal('modal-col');
+}
+
+// "No puedo": rechaza la colecta con un motivo y le avisa a la oficina para que la reasigne
+function chfRechazar(id) {
+  const c = chfDatos.colectas.find(x => x.id === id);
+  $('modal-col-titulo').textContent = 'No puedo hacer · ' + c.cliente;
+  $('modal-col-cuerpo').innerHTML = `
+    <div class="chf-rapidos">${CHF_RECHAZOS.map(t => `<button class="btn-chico" onclick="$('chf-texto').value=${jsArg(t)}">${esc(t)}</button>`).join('')}</div>
+    <div class="field"><label>¿Por qué?</label><textarea id="chf-texto" maxlength="200" placeholder="Contale a la oficina…"></textarea></div>
+    <div class="form-actions">
+      <button class="btn-chico" onclick="cerrarModal('modal-col')">Cancelar</button>
+      <button class="btn-chico peligro" onclick="chfMandarRechazo(${id}, this)">Avisar que no puedo</button>
+    </div>`;
+  abrirModal('modal-col');
+}
+async function chfMandarRechazo(id, btn) {
+  const texto = $('chf-texto').value.trim();
+  if (!texto) return toast('Contá por qué');
+  const listo = ocupado(btn, 'Avisando...');
+  const res = await api({ action: 'chf_marcar', id, que: 'rechazar', texto });
+  listo();
+  if (!res.ok) return toast('Error: ' + (res.error || 'No se pudo avisar'));
+  cerrarModal('modal-col');
+  toast('✓ Le avisamos a la oficina');
+  chfCargar(true);
 }
 
 async function chfMandarProblema(id, btn) {
