@@ -441,7 +441,8 @@ function cobDescargarExcel(cliente) {
       const t = cobTotales(g.items);
       titulo(`${g.chofer} — ${cobPlural(t.n, 'entrega')}`, 'grupo');
       fila(['Entregado', 'Cliente', 'Tracking', 'Destinatario', 'Dirección', 'Monto', 'Pagó con'].map(v => ({ v, e: 'encabezado' })));
-      for (const c of g.items) {
+      // Los pendientes van al final de su chofer, después de lo del día
+      for (const c of [...g.items.filter(x => !x._pendiente), ...g.items.filter(x => x._pendiente)]) {
         fila([
           { v: c.entregado || cobDiaTexto(c.dia), e: 'celda' }, { v: c.cliente, e: 'celda' }, { v: c.tracking, e: 'celda' },
           { v: c.destinatario, e: 'ajustar' }, { v: c.direccion, e: 'ajustar' }, { v: c.monto, e: 'plata' },
@@ -478,9 +479,9 @@ function cobDescargarExcel(cliente) {
     vacia();
   }
 
-  // En "Todos" los pendientes van dentro del bloque de su chofer (primero, por
-  // ser más viejos), así cada chofer rinde y firma todo junto
-  const marcarPendiente = c => ({ ...c, entregado: `${c.entregado || cobDiaTexto(c.dia)} · pendiente` });
+  // En "Todos" los pendientes van dentro del bloque de su chofer (al final, después de
+  // lo del día), así cada chofer rinde y firma todo junto
+  const marcarPendiente = c => ({ ...c, _pendiente: true, entregado: `${c.entregado || cobDiaTexto(c.dia)} · pendiente` });
   bloques(cobPorChofer(todos ? [...pendientes.map(marcarPendiente), ...lista] : lista), true);
   const t = cobTotales(lista);
   titulo(`TOTAL ${cobVariosDias() ? 'DE LAS FECHAS' : 'DEL DÍA'} (por día de entrega)`, 'grupo');
