@@ -221,15 +221,11 @@ function pintarCobros() {
       Excel ${esc(cobNombreCorto(c))}</button>`).join('');
 
   let html = '';
-  if (pendientes.length) {
-    html += `<div class="cob-seccion pendiente">
-      <div class="cob-seccion-cab"><b>Pendientes de días anteriores</b> · ${cobPlural(pendientes.length, 'envío')} · ${cobPlata(tp.total)}
-        <span>Siguen apareciendo hasta que se marquen Efectivo o Transferencia. Suman en su día de entrega.</span></div>
-      ${cobPorChofer(pendientes).map(g => cobHtmlChofer(g, true)).join('')}
-    </div>`;
-  }
-  if (lista.length) {
-    html += cobPorChofer(lista).map(g => cobHtmlChofer(g, cobVariosDias())).join('');
+  // Los pendientes de días anteriores van dentro del chofer que los debe (primero,
+  // por ser más viejos, con su fecha y la marca "pendiente")
+  if (lista.length || pendientes.length) {
+    const juntos = [...pendientes.map(c => ({ ...c, _pendiente: true })), ...lista];
+    html += cobPorChofer(juntos).map(g => cobHtmlChofer(g, cobVariosDias())).join('');
   } else {
     html += `<div class="empty-state"><p>${cobDatos.length ? 'Nada coincide con la búsqueda.'
       : `No hay entregas con cobro ${cobVariosDias() ? 'en esas fechas' : 'ese día'}${cobTrayendo ? ' todavía (buscando en Lightdata…)' : ''}.`}</p></div>`;
@@ -256,6 +252,7 @@ function cobHtmlChofer(g, conFecha) {
         <span class="cob-pill transferencia">Transf. <b>${cobPlata(t.transferencia)}</b></span>
         ${t.nDebe ? `<span class="cob-pill debe">Debe <b>${cobPlata(t.debe)}</b></span>` : ''}
         ${t.nSinMarcar ? `<span class="cob-pill sin">${t.nSinMarcar} sin marcar</span>` : ''}
+        ${g.items.some(c => c._pendiente) ? `<span class="cob-pill debe">${cobPlural(g.items.filter(c => c._pendiente).length, 'pendiente')} de antes</span>` : ''}
       </div>
     </div>
     ${g.items.map(c => cobHtmlFila(c, conFecha)).join('')}
@@ -264,7 +261,7 @@ function cobHtmlChofer(g, conFecha) {
 
 function cobHtmlFila(c, conFecha) {
   const hora = (c.entregado || '').slice(-5);
-  const cuando = conFecha ? `${cobDiaCorto(c.dia)} ${hora}` : hora;
+  const cuando = conFecha || c._pendiente ? `${cobDiaCorto(c.dia)} ${hora}` : hora;
   const tarde = cobCobradoTarde(c);
   const quien = c.forma && c.marcado_nombre ? `Marcó ${c.marcado_nombre}${c.marcado_en ? ' · ' + textoFecha(new Date(c.marcado_en)) : ''}` : '';
   const boton = f => `<button class="cob-forma ${f}${c.forma === f ? ' activo' : ''}"
@@ -276,6 +273,7 @@ function cobHtmlFila(c, conFecha) {
       <div class="cob-linea1"><b>${esc(c.tracking || '—')}</b>
         <span class="ticket-client-tag" style="--tono:${tonoCliente(c.cliente)}">${esc(c.cliente)}</span>
         <span class="cob-hora">${esc(cuando)}</span>
+        ${c._pendiente ? '<span class="cob-tarde">pendiente</span>' : ''}
         ${tarde ? `<span class="cob-tarde">cobrado ${esc(tarde)}</span>` : ''}</div>
       <div class="cob-dir">${esc(c.direccion || 'Sin dirección')}</div>
       ${c.destinatario ? `<div class="cob-dest">${esc(c.destinatario)}</div>` : ''}
