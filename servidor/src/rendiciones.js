@@ -97,7 +97,7 @@ async function completarZonas(db, env, cliente, items) {
 }
 
 // ── TRAER VISITAS DE LIGHTDATA ─────────────────────────────
-// Los no entregados del cliente (por fecha de venta, como Cobros) y, de los que
+// Los no entregados del cliente (por fecha de asignación) y, de los que
 // falten, el detalle para ver si hubo visita. De a tandas, como traerCobros:
 // la pantalla vuelve a pedir mientras falten.
 export async function traerVisitas(db, env, p) {
@@ -111,7 +111,8 @@ export async function traerVisitas(db, env, p) {
 
   let lista = esVerdadero(p.seguir) && kv ? await kv.get(clave, 'json') : null;
   if (!Array.isArray(lista)) {
-    const res = await deTodosSusNombres(noEntregadosDe, env, cliente, sumarDias(r.desde, -VENTANA_DIAS), r.hasta);
+    // Por fecha de asignación dentro de las fechas elegidas (un día más por lo que se visita de madrugada)
+    const res = await deTodosSusNombres(noEntregadosDe, env, cliente, r.desde, sumarDias(r.hasta, 1));
     if (res.error) return err('No se pudo leer Lightdata. Probá de nuevo en un rato.');
     const filas = res.rows.filter((row) => idValido(row.did)).map((row) => ({
       did: Number(row.did), tracking: texto(row.tracking, 60), zona: texto(row.zona, 40), estado: Number(row.estado_envio),

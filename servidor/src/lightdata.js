@@ -295,7 +295,7 @@ const sesionVencida = (d) => !d || d._fallo || d.estadoLogin === false || d.esta
 // "aaaa-mm-dd" → "dd/mm/aaaa", como lo piden los filtros del panel
 const fechaPanel = (iso) => iso.split('-').reverse().join('/');
 
-// Filas entregadas de un cliente con fecha de VENTA entre desde y hasta
+// Filas entregadas de un cliente con "Fecha Planet" entre desde y hasta
 // ("aaaa-mm-dd"). El filtro de fecha del panel no sirve para el día de entrega:
 // ese sale del historial (ver datosDeCobro). Devuelve { rows, cookie } o { error }.
 // La 1ª página dice cuántas hay; las demás se piden todas juntas.
@@ -304,13 +304,18 @@ export const entregadosDe = (env, cliente, desde, hasta) => listarDe(env, client
 // Los que no están entregados (para Rendiciones: los visitados se cobran igual).
 // Quedan afuera "a retirar" y "cancelado", que nunca salieron.
 const ESTADOS_NO_ENTREGADO = ['0', '1', '2', '3', '6', '10', '11', '12', '13', '14', '15', '22', '23', '30', '31'];
-export const noEntregadosDe = (env, cliente, desde, hasta) => listarDe(env, cliente, desde, hasta, ESTADOS_NO_ENTREGADO);
+// Por fecha de asignación (la última vez que se asignó a un chofer), como pidió Gian para Rendiciones
+export const noEntregadosDe = (env, cliente, desde, hasta) => listarDe(env, cliente, desde, hasta, ESTADOS_NO_ENTREGADO, FECHA_ASIGNACION);
 
-async function listarDe(env, cliente, desde, hasta, estados) {
+// Tipos de fecha del filtro del listado de Lightdata: 0 venta, 1 Fecha Planet,
+// 2 entregado, 3 asignación, 4 despacho, 5 colecta
+const FECHA_PLANET = '1', FECHA_ASIGNACION = '3';
+
+async function listarDe(env, cliente, desde, hasta, estados, tipoFecha = FECHA_PLANET) {
   try {
     const filtro = {
       nombrecliente: cliente, estado: estados.join(','),
-      fecha_desde: fechaPanel(desde), fecha_hasta: fechaPanel(hasta), tipo_fecha: '1',
+      fecha_desde: fechaPanel(desde), fecha_hasta: fechaPanel(hasta), tipo_fecha: tipoFecha,
     };
     // Desde la 2ª página `rows` puede venir como objeto en vez de lista
     const filasDe = (d) => (Array.isArray(d.rows) ? d.rows : Object.values(d.rows || {}));
