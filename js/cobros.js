@@ -384,9 +384,11 @@ async function cobMarcar(did, forma, ef, tr) {
 // queda en blanco para anotarlo a mano y cada chofer tiene su lugar para firmar.
 function cobDescargarExcel(cliente) {
   const todos = cliente === 'Todos';
-  const lista = cobFiltrar(cobDatos, cliente, false);
+  // En "Todos" (la planilla para cobrarles a los choferes) va solo lo que falta
+  // cobrar: lo ya pagado no aparece
+  const lista = cobFiltrar(cobDatos, cliente, false).filter(c => !todos || !cobPagado(c));
   const pendientes = cobFiltrar(cobPendientes, cliente, false);
-  const despues = cobFiltrar(cobCobradosDespues, cliente, false);
+  const despues = todos ? [] : cobFiltrar(cobCobradosDespues, cliente, false);
   const corto = todos ? 'Todos' : cobNombreCorto(cliente);
   if (!lista.length && !pendientes.length && !despues.length) return toast(`No hay cobros de ${corto} para descargar en esas fechas`);
   const rango = cobVariosDias() ? `del ${cobDiaTexto(cobDesde)} al ${cobDiaTexto(cobHasta)}` : `del ${cobDiaTexto(cobDesde)}`;
@@ -482,8 +484,8 @@ function cobDescargarExcel(cliente) {
   bloques(cobPorChofer(todos ? [...pendientes.map(marcarPendiente), ...lista] : lista), true);
   const t = cobTotales(lista);
   titulo(`TOTAL ${cobVariosDias() ? 'DE LAS FECHAS' : 'DEL DÍA'} (por día de entrega)`, 'grupo');
-  total(`Efectivo (${t.nEfectivo})`, t.efectivo);
-  total(`Transferencia (${t.nTransferencia})`, t.transferencia);
+  if (!todos || t.nEfectivo) total(`Efectivo (${t.nEfectivo})`, t.efectivo);
+  if (!todos || t.nTransferencia) total(`Transferencia (${t.nTransferencia})`, t.transferencia);
   if (t.nDebe) total(`Debe (${t.nDebe})`, t.debe);
   if (t.nSinMarcar) total(`Sin marcar (${t.nSinMarcar})`, t.sinMarcar);
   total(`Total a cobrar (${t.n})`, t.total);
