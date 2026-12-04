@@ -20,7 +20,7 @@ async function renAbrir() {
     const t = await api({ action: 'cob_tarifas' });
     if (!t.ok) return renEstado(t.error || 'No se pudieron leer las tarifas', true);
     renTarifas = t;
-    $('ren-cliente').innerHTML = t.clientes.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    $('ren-cliente').innerHTML = t.clientes.map(c => `<option value="${esc(c)}">${esc(cobNombre(c))}</option>`).join('');
   }
   if (!$('ren-desde').value) return renAtajo('semana');
   renCargar();
@@ -93,13 +93,13 @@ function renPintar() {
     <div class="met-valor">${valor}</div><div class="met-pie">${pie || ''}</div></div>`;
   let html = '';
   if (hecha) {
-    html += `<div class="ren-aviso ok">Rendición hecha el ${esc(textoFecha(new Date(hecha.hecha_en)))} · ${esc(hecha.cliente)}
+    html += `<div class="ren-aviso ok">Rendición hecha el ${esc(textoFecha(new Date(hecha.hecha_en)))} · ${esc(cobNombre(hecha.cliente))}
       del ${cobDiaTexto(hecha.desde)} al ${cobDiaTexto(hecha.hasta)}
       <button class="btn-chico" onclick="renDatos.rendicion = null; renCargar()">Volver</button></div>`;
   }
   html += `<div class="met-grid">
     ${tile('Efectivo', cobPlata(t.efectivo), 'cobrado por los choferes')}
-    ${tile('Transferencias', cobPlata(t.transferencia), t.transferencia_cliente ? `recibió Planet · el cliente recibió ${cobPlata(t.transferencia_cliente)}` : 'recibió Planet')}
+    ${tile('Transferencias', cobPlata(t.transferencia), t.transferencia_cliente ? `recibió Planet · al vendedor ${cobPlata(t.transferencia_cliente)}` : 'recibió Planet')}
     ${tile('Envíos', '− ' + cobPlata(t.costo), `${cobPlural(t.entregados || 0, 'entregado')} + ${cobPlural(t.visitas || 0, 'visitado sin entregar', 'visitados sin entregar')} · sin IVA`)}
     ${tile(t.neto >= 0 ? 'Neto a rendir' : 'El cliente le debe a Planet', cobPlata(Math.abs(t.neto)), 'efectivo + transferencias − envíos', 'ren-neto')}
   </div>`;
@@ -130,8 +130,8 @@ function renPintar() {
         const cobrado = [p.ef ? `Efectivo ${cobPlata(p.ef)}` : '', p.tr ? `Transf. ${cobPlata(p.tr)}` : ''].filter(Boolean).join(' + ');
         const transf = !p.tr ? '—' : puedeCambiar
           ? `<select onchange="renTransfA(${c.did}, this.value)"><option value="planet"${c.transf_a !== 'cliente' ? ' selected' : ''}>Planet</option>
-              <option value="cliente"${c.transf_a === 'cliente' ? ' selected' : ''}>Cliente</option></select>`
-          : (c.transf_a === 'cliente' ? 'Cliente' : 'Planet');
+              <option value="cliente"${c.transf_a === 'cliente' ? ' selected' : ''}>Vendedor</option></select>`
+          : (c.transf_a === 'cliente' ? 'Vendedor' : 'Planet');
         return `<tr><td>${cobDiaTexto(c.dia)}${c.tarde ? ' <span class="cob-tarde">cobrado tarde</span>' : ''}</td>
           <td>${esc(c.tracking)}</td><td>${esc(c.chofer)}</td>
           <td>${esc(c.zona || '—')}<small>${REN_NIVELES[c.nivel] || 'sin tarifa'}</small></td>
@@ -139,7 +139,7 @@ function renPintar() {
       }).join('')}
     </table></div>`;
   } else if (!hecha) {
-    html += `<div class="empty-state"><p>No hay cobros para rendir de ${esc(r.cliente)} en esas fechas.</p></div>`;
+    html += `<div class="empty-state"><p>No hay cobros para rendir de ${esc(cobNombre(r.cliente))} en esas fechas.</p></div>`;
   }
   const visitas = r.visitas || [];
   if (visitas.length) {
@@ -158,7 +158,7 @@ function renPintar() {
   }
 
   if (!hecha && r.anteriores && r.anteriores.length) {
-    html += `<h3 class="ren-titulo">Rendiciones anteriores de ${esc(r.cliente)}</h3>
+    html += `<h3 class="ren-titulo">Rendiciones anteriores de ${esc(cobNombre(r.cliente))}</h3>
       <div class="col-tabla-wrap"><table class="col-tabla">
       <tr><th>Días</th><th class="num">Envíos</th><th class="num">Neto</th><th>Hecha</th><th></th></tr>
       ${r.anteriores.map(a => `<tr><td>${cobDiaTexto(a.desde)} al ${cobDiaTexto(a.hasta)}</td><td class="num">${a.envios}</td>
@@ -192,7 +192,7 @@ async function renNoCobrar(did, no) {
 async function renMarcar() {
   const r = renDatos, t = r.totales;
   const texto = t.neto >= 0 ? `rendirle ${cobPlata(t.neto)}` : `cobrarle ${cobPlata(-t.neto)}`;
-  if (!confirm(`¿Marcar como rendido a ${r.cliente}?\n\n${cobPlural(t.envios, 'envío')} · hay que ${texto}.\nDespués esos cobros ya no se pueden cambiar.`)) return;
+  if (!confirm(`¿Marcar como rendido a ${cobNombre(r.cliente)}?\n\n${cobPlural(t.envios, 'envío')} · hay que ${texto}.\nDespués esos cobros ya no se pueden cambiar.`)) return;
   const res = await api({ action: 'rendicion_marcar', cliente: r.cliente, desde: r.desde, hasta: r.hasta, dids: r.items.map(c => c.did), visitas: (r.visitas || []).map(v => v.did) });
   if (!res.ok) { toast(res.error || 'No se pudo marcar'); return renCargar(); }
   toast('✓ Rendición guardada');
@@ -222,7 +222,7 @@ function renHtmlTarifas() {
   return `<h3 class="ren-titulo">Tarifas por envío (sin IVA)${admin ? '' : ' · solo un administrador las cambia'}</h3>
     <div class="col-tabla-wrap"><table class="col-tabla">
     <tr><th>Cliente</th>${Object.values(REN_NIVELES).map(v => `<th class="num">${v}</th>`).join('')}</tr>
-    ${renTarifas.clientes.map(cl => `<tr><td>${esc(cl)}</td>${Object.keys(REN_NIVELES).map(n => `<td class="num">${admin
+    ${renTarifas.clientes.map(cl => `<tr><td>${esc(cobNombre(cl))}</td>${Object.keys(REN_NIVELES).map(n => `<td class="num">${admin
       ? `<input class="ren-precio" inputmode="decimal" value="${precio(cl, n)}" onchange="renGuardarTarifa(${jsArg(cl)}, '${n}', this.value)">`
       : cobPlata(precio(cl, n))}</td>`).join('')}</tr>`).join('')}
     </table></div>`;
@@ -246,13 +246,13 @@ function renExcel() {
   const titulo = (txt, e) => unir(fila([{ v: txt, e }, ...Array(C - 1).fill({ e })]), 0, C - 1);
   const total = (txt, monto) => unir(fila([{ v: txt, e: 'total' }, ...Array(5).fill({ e: 'total' }), { v: monto, e: 'totalPlata' }]), 0, 5);
 
-  titulo(`Rendición ${cliente} · del ${cobDiaTexto(desde)} al ${cobDiaTexto(hasta)}`, 'titulo');
+  titulo(`Rendición ${cobNombre(cliente)} · del ${cobDiaTexto(desde)} al ${cobDiaTexto(hasta)}`, 'titulo');
   unir(fila([{ v: `${hecha ? 'Rendida el ' + textoFecha(new Date(hecha.hecha_en)) : 'Borrador (todavía sin rendir)'} · Descargado el ${ahoraTexto()} por ${sesion.nombre} · Precios sin IVA`, e: 'sub' }]), 0, C - 1);
   fila([]);
   fila(['Entregado', 'Tracking', 'Destinatario', 'Zona', 'Cobrado', 'Forma', 'Envío'].map(v => ({ v, e: 'encabezado' })));
   for (const c of r.items) {
     const p = renPagos(c);
-    const forma = [p.ef ? 'Efectivo' : '', p.tr ? (c.transf_a === 'cliente' ? 'Transf. al cliente' : 'Transferencia') : ''].filter(Boolean).join(' + ');
+    const forma = [p.ef ? 'Efectivo' : '', p.tr ? (c.transf_a === 'cliente' ? 'Transf. al vendedor' : 'Transferencia') : ''].filter(Boolean).join(' + ');
     fila([{ v: c.entregado || cobDiaTexto(c.dia), e: 'celda' }, { v: c.tracking, e: 'celda' }, { v: c.destinatario || '', e: 'ajustar' },
       { v: `${c.zona || '—'} (${REN_NIVELES[c.nivel] || 'sin tarifa'})`, e: 'celda' }, { v: c.monto, e: 'plata' },
       { v: forma, e: 'ajustar' }, { v: c.precio || 0, e: 'plata' }]);
@@ -271,9 +271,9 @@ function renExcel() {
   fila([]);
   total(`Efectivo cobrado`, t.efectivo);
   total(`Transferencias recibidas por Planet`, t.transferencia);
-  if (t.transferencia_cliente) total(`Transferencias que recibió ${cliente} (no se rinden)`, t.transferencia_cliente);
+  if (t.transferencia_cliente) total(`Transferencias al vendedor (no se rinden)`, t.transferencia_cliente);
   total(`Envíos (${t.entregados || 0} entregados + ${t.visitas || 0} visitados sin entregar) · sin IVA`, -t.costo);
-  total(t.neto >= 0 ? 'NETO A RENDIR' : `${cliente} LE DEBE A PLANET`, Math.abs(t.neto));
+  total(t.neto >= 0 ? 'NETO A RENDIR' : `${cobNombre(cliente)} LE DEBE A PLANET`, Math.abs(t.neto));
 
   const blob = crearXlsx({ nombre: `Rendición ${cobNombreCorto(cliente)}`, anchos: [17, 15, 26, 22, 13, 20, 12], filas, combinar, horizontal: true });
   descargarArchivo(blob, `Rendicion ${cobNombreCorto(cliente)} ${desde} al ${hasta}.xlsx`);

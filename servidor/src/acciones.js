@@ -20,7 +20,7 @@ import {
 } from './admin.js';
 import { subirImagen } from './imagenes.js';
 import { guardarSuscripcion, borrarSuscripcion, avisarA } from './push.js';
-import { listarCobros, traerCobros, marcarCobro } from './cobros.js';
+import { listarCobros, traerCobros, marcarCobro, subirComprobante, quitarComprobante } from './cobros.js';
 import { verRendicion, traerVisitas, marcarRendicion, anularRendicion, transferenciaA, visitaNoCobrar, listarTarifas, guardarTarifa, guardarZona } from './rendiciones.js';
 import {
   datosColectas, guardarChofer, guardarPunto, verDia, agregarColecta, quitarColecta, guardarColecta, resumenColectas, filaNueva,
@@ -87,6 +87,8 @@ const ACCIONES = {
   cobros: { acceso: 'cobros', fn: ({ db, env, p }) => listarCobros(db, env, p) },
   cobros_traer: { acceso: 'cobros', fn: ({ db, env, p }) => traerCobros(db, env, p) },
   cobro_marcar: { acceso: 'cobros', fn: ({ db, me, p }) => marcarCobro(db, me, p) },
+  cobro_comprobante: { acceso: 'cobros', fn: ({ db, env, p, ctx }) => subirComprobante(db, env, p, ctx.origen) },
+  cobro_comprobante_quitar: { acceso: 'cobros', fn: ({ db, p }) => quitarComprobante(db, p) },
   // Rendiciones a los clientes con cobro (anular y cambiar tarifas: solo admin, se revisa adentro)
   rendicion: { acceso: 'cobros', fn: ({ db, env, p }) => verRendicion(db, env, p) },
   rendicion_traer: { acceso: 'cobros', fn: ({ db, env, p }) => traerVisitas(db, env, p) },

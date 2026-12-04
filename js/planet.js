@@ -504,7 +504,7 @@ function irAPendientesDelTurno() {
 
 // "Solo secciones": la pantalla de Planet con solo Cobros y/o Colectas en el menú
 function abrirVistaSecciones() {
-  const nombres = [sesion.cobros && 'Cobros', sesion.colectas && 'Colectas'].filter(Boolean);
+  const nombres = [sesion.cobros && 'Contrareembolso', sesion.colectas && 'Colectas'].filter(Boolean);
   $('planet-name').textContent = sesion.nombre;
   $('planet-role').textContent = nombres.join(' · ') || 'Sin secciones';
   $('planet-avatar').textContent = (sesion.nombre || '?')[0];

@@ -1072,14 +1072,14 @@ body {
 .cob-pill b { font-variant-numeric: tabular-nums; }
 .cob-pill.efectivo { background: var(--success-bg); color: var(--success-text); }
 .cob-pill.transferencia { background: var(--info-bg); color: var(--info-text); }
-.cob-pill.sin { background: var(--warning-bg); color: var(--warning-text); font-weight: 600; }
+.cob-pill.sin { background: var(--danger-bg); color: var(--danger-text); font-weight: 600; }
 
 .cob-fila {
   display: grid; grid-template-columns: 1fr auto auto; gap: 6px 14px; align-items: center;
   padding: 10px 14px; border-bottom: 1px solid var(--card-border);
 }
 .cob-fila:last-child { border-bottom: 0; }
-.cob-fila.pendiente { box-shadow: inset 3px 0 0 var(--warning); }
+.cob-fila.pendiente { box-shadow: inset 3px 0 0 var(--danger); background: color-mix(in srgb, var(--danger) 5%, var(--card)); }
 .cob-datos { min-width: 0; }
 .cob-linea1 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
 .cob-linea1 .ticket-client-tag { padding: 1px 7px; border-radius: 6px; font-size: 11px; font-weight: 600; }
@@ -1097,7 +1097,7 @@ body {
 .cob-forma.efectivo.activo { background: var(--success); color: #fff; }
 .cob-forma.transferencia.activo { background: var(--info); color: #fff; }
 .cob-forma.debe.activo { background: var(--danger); color: #fff; }
-.cob-fila.debe { box-shadow: inset 3px 0 0 var(--danger); }
+.cob-fila.debe { box-shadow: inset 3px 0 0 var(--danger); background: color-mix(in srgb, var(--danger) 5%, var(--card)); }
 .cob-pill.debe { background: var(--danger-bg); color: var(--danger-text); }
 .cob-tarde { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 6px; background: var(--success-bg); color: var(--success-text); }
 
@@ -1384,3 +1384,16 @@ body {
 .ren-nota { font-size: 12px; color: var(--text-muted); margin: -4px 0 10px; }
 .ren-tabla tr.ren-sacado td { color: var(--text-muted); text-decoration: line-through; }
 .ren-tabla tr.ren-sacado td:last-child { text-decoration: none; }
+.cob-tarde.pend { background: var(--danger-bg); color: var(--danger-text); }
+
+/* ── Contrareembolso: a quién fue la transferencia y comprobantes ── */
+.cob-transf { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
+.cob-transf-label { font-weight: 600; }
+.cob-destino { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 20px; border: 1px solid var(--card-border); background: var(--card); color: var(--text-secondary); cursor: pointer; }
+.cob-destino.activo { background: var(--info-bg); color: var(--info-text); border-color: transparent; font-weight: 600; }
+.cob-comprob { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-left: 6px; }
+.cob-comprob img { width: 34px; height: 34px; object-fit: cover; border-radius: 6px; border: 1px solid var(--card-border); display: block; }
+.cob-comprob-x { border: 0; background: none; color: var(--text-muted); cursor: pointer; font-size: 12px; padding: 0 4px 0 0; }
+.cob-comprob-subir { cursor: pointer; padding: 3px 10px; border-radius: 20px; border: 1px dashed var(--card-border); color: var(--text-secondary); white-space: nowrap; }
+.cob-comprob-subir.falta { border-color: var(--danger); color: var(--danger-text); }
+.cob-sin-comprob { color: var(--text-muted); }

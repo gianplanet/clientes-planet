@@ -21,7 +21,7 @@ const RES_SIN_CONEXION = () => ({ ok: false, reintentar: true, error: 'Error de 
 // dirección web (ni la contraseña, ni el token), y los mensajes largos entran.
 async function api(params) {
   const reintentable = API_REINTENTABLES.includes(params.action);
-  const espera = params.action === 'subir_imagen' ? API_ESPERA_FOTO_MS
+  const espera = ['subir_imagen', 'cobro_comprobante'].includes(params.action) ? API_ESPERA_FOTO_MS
     : reintentable ? API_ESPERA_LECTURA_MS : API_ESPERA_MS;
   const cuerpo = Object.assign({}, params);
   if (sesion && sesion.token && !cuerpo.token) cuerpo.token = sesion.token;

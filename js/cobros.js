@@ -67,7 +67,7 @@ function cobTextoForma(c) {
 // "Solo Cobros": la pantalla de Planet sin menú, notas ni avisos, directo en Cobros
 function abrirVistaSoloCobros() {
   $('planet-name').textContent = sesion.nombre;
-  $('planet-role').textContent = 'Cobros';
+  $('planet-role').textContent = 'Contrareembolso';
   $('planet-avatar').textContent = (sesion.nombre || '?')[0];
   $('planet-avatar').style.background = avatarColor(sesion.nombre);
   $('screen-planet').classList.add('solo-cobros');
@@ -164,8 +164,15 @@ function cobFiltrar(lista, cliente = cobCliente, conBusqueda = true) {
   return lista.filter(c => (cliente === 'Todos' || c.cliente === cliente)
     && (!q || normalizar([c.tracking, c.direccion, c.destinatario, c.chofer].join(' ')).includes(q)));
 }
-// "Tienda Directa.ar" → "Tienda Directa" (para botones y nombres de archivo)
-const cobNombreCorto = cliente => String(cliente).replace(/\.(com\.)?ar$/i, '').trim();
+// Cómo se muestra cada cliente. "Tienda Directa.ar" ahora se llama ALAMIA: por adentro
+// sigue con el nombre de siempre (así no se pierden cobros, tarifas ni rendiciones).
+const COB_NOMBRE_VISIBLE = { 'Tienda Directa.ar': 'ALAMIA' };
+const cobNombre = cliente => COB_NOMBRE_VISIBLE[cliente] || cliente;
+// Color de la etiqueta: el de siempre sale del nombre; ALAMIA va en naranja para no confundirse con HAPPE
+const COB_TONO = { 'Tienda Directa.ar': 28 };
+const cobTono = cliente => COB_TONO[cliente] ?? tonoCliente(cobNombre(cliente));
+// Sin el ".ar" del final (para botones y nombres de archivo)
+const cobNombreCorto = cliente => String(cobNombre(cliente)).replace(/\.(com\.)?ar$/i, '').trim();
 const cobVisibles = () => cobFiltrar(cobDatos);
 
 function cobTotales(lista) {
@@ -213,7 +220,7 @@ function pintarCobros() {
 
   const cuenta = c => cobDatos.filter(x => c === 'Todos' || x.cliente === c).length;
   $('cob-clientes').innerHTML = ['Todos', ...cobClientes].map(c =>
-    `<button class="client-chip${c === cobCliente ? ' active' : ''}" onclick="cobElegirCliente(${jsArg(c)})">${esc(c)} <span class="cnt">${cuenta(c)}</span></button>`).join('');
+    `<button class="client-chip${c === cobCliente ? ' active' : ''}" onclick="cobElegirCliente(${jsArg(c)})">${esc(c === 'Todos' ? c : cobNombre(c))} <span class="cnt">${cuenta(c)}</span></button>`).join('');
   // "Todos" (la planilla del día para el que cobra, con firma) y uno por cliente.
   // No dependen del filtro de arriba.
   $('cob-excels').innerHTML = ['Todos', ...cobClientes].map(c => `<button class="btn-send cob-excel" onclick="cobDescargarExcel(${jsArg(c)})">
@@ -271,19 +278,73 @@ function cobHtmlFila(c, conFecha) {
   return `<div class="cob-fila${!c.forma ? ' pendiente' : p.falta ? ' debe' : ''}" id="cob-${c.did}">
     <div class="cob-datos">
       <div class="cob-linea1"><b>${esc(c.tracking || '—')}</b>
-        <span class="ticket-client-tag" style="--tono:${tonoCliente(c.cliente)}">${esc(c.cliente)}</span>
+        <span class="ticket-client-tag" style="--tono:${cobTono(c.cliente)}">${esc(cobNombre(c.cliente))}</span>
         <span class="cob-hora">${esc(cuando)}</span>
-        ${c._pendiente ? '<span class="cob-tarde">pendiente</span>' : ''}
+        ${c._pendiente ? '<span class="cob-tarde pend">pendiente</span>' : ''}
         ${tarde ? `<span class="cob-tarde">cobrado ${esc(tarde)}</span>` : ''}</div>
       <div class="cob-dir">${esc(c.direccion || 'Sin dirección')}</div>
       ${c.destinatario ? `<div class="cob-dest">${esc(c.destinatario)}</div>` : ''}
       ${c.forma === 'mixto' ? `<div class="cob-mixto-linea">Efectivo <b>${cobPlata(p.ef)}</b> + Transf. <b>${cobPlata(p.tr)}</b>${p.falta ? ` · <span class="falta">debe ${cobPlata(p.falta)}</span>` : ''}</div>` : ''}
+      ${p.tr ? cobHtmlTransferencia(c) : ''}
     </div>
     <div class="cob-monto">${cobPlata(c.monto)}</div>
     ${c.rendicion_id ? `<div class="cob-formas" title="${esc(quien)}"><span class="cob-rendido">${esc(COB_FORMAS[c.forma] || '')} · rendido ✓</span></div>`
       : cobMixto && cobMixto.did === c.did ? cobHtmlMixto(c)
       : `<div class="cob-formas" title="${esc(quien)}">${boton('efectivo')}${boton('transferencia')}${boton('mixto')}${boton('debe')}</div>`}
   </div>`;
+}
+
+// Transferencia: a quién fue (Planet o el vendedor) y las capturas del comprobante
+const cobComprobantes = c => { try { const l = JSON.parse(c.comprobantes || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
+function cobHtmlTransferencia(c) {
+  const a = c.transf_a === 'cliente' ? 'cliente' : 'planet';
+  const fotos = cobComprobantes(c);
+  const fijo = !!c.rendicion_id;
+  const opcion = (v, txt) => fijo ? (a === v ? `<b>${txt}</b>` : '')
+    : `<button class="cob-destino${a === v ? ' activo' : ''}" onclick="cobTransfA(${c.did}, '${v}')">${txt}</button>`;
+  return `<div class="cob-transf">
+    <span class="cob-transf-label">Transferencia a</span>${opcion('planet', 'Planet')}${opcion('cliente', 'Vendedor')}
+    <span class="cob-comprob">
+      ${fotos.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener" title="Ver comprobante"><img src="${esc(u)}" alt="Comprobante"></a>${fijo ? ''
+        : `<button class="cob-comprob-x" onclick="cobQuitarComprobante(${c.did}, ${jsArg(u)})" title="Quitar">✕</button>`}`).join('')}
+      ${fijo ? (fotos.length ? '' : '<span class="cob-sin-comprob">sin comprobante</span>')
+        : `<label class="cob-comprob-subir${fotos.length ? '' : ' falta'}">📎 ${fotos.length ? 'Agregar' : 'Subir comprobante'}
+            <input type="file" accept="image/*" hidden onchange="cobSubirComprobante(${c.did}, this)"></label>`}
+    </span>
+  </div>`;
+}
+
+async function cobTransfA(did, a) {
+  const c = cobBuscarCobro(did);
+  if (!c || c.transf_a === a) return;
+  const antes = c.transf_a;
+  c.transf_a = a; pintarCobros();
+  const r = await api({ action: 'cobro_transf_a', did, a });
+  if (!r.ok) { c.transf_a = antes; pintarCobros(); toast(r.error || 'No se pudo cambiar'); }
+}
+
+async function cobSubirComprobante(did, input) {
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  const c = cobBuscarCobro(did);
+  toast('Subiendo comprobante…');
+  let img;
+  try { img = await comprimirImagen(file); } catch { return toast('Esa imagen no se pudo leer'); }
+  const r = await api({ action: 'cobro_comprobante', did, data: img.b64, mime: img.mime });
+  if (!r.ok) return toast(r.error || 'No se pudo subir el comprobante');
+  if (c) c.comprobantes = JSON.stringify(r.comprobantes);
+  pintarCobros();
+  toast('✓ Comprobante guardado');
+}
+
+async function cobQuitarComprobante(did, url) {
+  if (!confirm('¿Quitar este comprobante?')) return;
+  const r = await api({ action: 'cobro_comprobante_quitar', did, url });
+  if (!r.ok) return toast(r.error || 'No se pudo quitar');
+  const c = cobBuscarCobro(did);
+  if (c) c.comprobantes = JSON.stringify(r.comprobantes);
+  pintarCobros();
 }
 
 // Cargar un pago mixto: dos montos; el que no se tocó se completa con lo que falta
@@ -444,7 +505,7 @@ function cobDescargarExcel(cliente) {
       fila(['Entregado', 'Cliente', 'Tracking', 'Destinatario', 'Dirección', 'Monto', 'Pagó con'].map(v => ({ v, e: 'encabezado' })));
       for (const c of g.items) {
         fila([
-          { v: c.entregado || cobDiaTexto(c.dia), e: 'celda' }, { v: c.cliente, e: 'celda' }, { v: c.tracking, e: 'celda' },
+          { v: c.entregado || cobDiaTexto(c.dia), e: 'celda' }, { v: cobNombre(c.cliente), e: 'celda' }, { v: c.tracking, e: 'celda' },
           { v: c.destinatario, e: 'ajustar' }, { v: c.direccion, e: 'ajustar' }, { v: c.monto, e: 'plata' },
           { v: todos && !c.forma ? '' : cobTextoForma(c), e: 'ajustar' },
         ]);
@@ -460,14 +521,14 @@ function cobDescargarExcel(cliente) {
     });
   };
 
-  titulo(`Cobros ${todos ? 'de todos los clientes' : corto} ${rango}`, 'titulo');
-  nota(`Cobros contra entrega de ${todos ? cobClientes.join(', ') : cliente} · Descargado el ${ahoraTexto()} por ${sesion.nombre}`);
+  titulo(`Contrareembolso ${todos ? 'de todos los clientes' : corto} ${rango}`, 'titulo');
+  nota(`Contrareembolso de ${todos ? cobClientes.map(cobNombre).join(', ') : cobNombre(cliente)} · Descargado el ${ahoraTexto()} por ${sesion.nombre}`);
   vacia();
   if (todos && lista.length) {
     titulo('RESUMEN POR CLIENTE', 'grupo');
     for (const cl of cobClientes) {
       const tc = cobTotales(lista.filter(c => c.cliente === cl));
-      if (tc.n) total(`${cl} (${cobPlural(tc.n, 'entrega')})`, tc.total);
+      if (tc.n) total(`${cobNombre(cl)} (${cobPlural(tc.n, 'entrega')})`, tc.total);
     }
     const tg = cobTotales(lista);
     total(`Total a cobrar (${cobPlural(tg.n, 'entrega')})`, tg.total);
@@ -515,8 +576,8 @@ function cobDescargarExcel(cliente) {
     total(`Total cobrado de días anteriores (${td.n})`, td.total);
   }
 
-  const blob = crearXlsx({ nombre: `Cobros ${corto}`, anchos: [17, 17, 15, 24, 44, 13, 17], filas, combinar, horizontal: true, cortes });
-  const nombre = `Cobros ${corto} ${cobDesde}${cobVariosDias() ? ' al ' + cobHasta : ''}.xlsx`;
+  const blob = crearXlsx({ nombre: `Contrareembolso ${corto}`, anchos: [17, 17, 15, 24, 44, 13, 17], filas, combinar, horizontal: true, cortes });
+  const nombre = `Contrareembolso ${corto} ${cobDesde}${cobVariosDias() ? ' al ' + cobHasta : ''}.xlsx`;
   descargarArchivo(blob, nombre);
   toast(todos ? '✓ Excel de todos los clientes descargado' : `✓ Excel de ${corto} descargado`);
 }

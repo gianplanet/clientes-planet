@@ -10,6 +10,7 @@
 import { ok, err } from './http.js';
 import { texto, idValido, esVerdadero, DIA_MS } from './util.js';
 import { entregadosDe, datosDeCobro, cookieLightdata } from './lightdata.js';
+import { subirImagen } from './imagenes.js';
 
 // Clientes con cobro, tal cual se llaman en Lightdata
 export const CLIENTES_COBRO = ['HAPPE', 'Tienda Directa.ar', 'BigOutlet'];
@@ -76,7 +77,7 @@ export async function listarCobros(db, env, p) {
   if (r.error) return err(r.error);
   const arrastreDesde = diaValido(env.COBROS_DESDE) || sumarDias(r.desde, -ARRASTRE_POR_DEFECTO_DIAS);
   const columnas = `c.did, c.cliente, c.tracking, c.destinatario, c.direccion, c.chofer, c.monto, c.entregado, c.dia,
-            c.forma, c.pago_efectivo, c.pago_transferencia, c.marcado_por, c.marcado_en, c.rendicion_id,
+            c.forma, c.pago_efectivo, c.pago_transferencia, c.marcado_por, c.marcado_en, c.rendicion_id, c.transf_a, c.comprobantes,
             COALESCE(u.nombre, c.marcado_por) AS marcado_nombre
      FROM cobros c LEFT JOIN usuarios u ON lower(u.usuario) = lower(c.marcado_por)`;
   const orden = 'ORDER BY c.chofer, c.dia, c.entregado';
@@ -214,4 +215,37 @@ export async function marcarCobro(db, me, p) {
       .bind(did, antes, despues, me.usuario, ahora),
   ]);
   return ok({ forma, pago_efectivo: ef, pago_transferencia: tr, marcado_por: me.usuario, marcado_nombre: me.nombre, marcado_en: ahora });
+}
+
+// ── COMPROBANTES DE TRANSFERENCIA ──────────────────────────
+// Capturas de la transferencia de un cobro (se guardan como las fotos de las
+// consultas). Solo en cobros con transferencia y mientras no se rindieron.
+const MAX_COMPROBANTES = 5;
+const listaComprobantes = (txt) => { try { const l = JSON.parse(txt || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
+
+export async function subirComprobante(db, env, p, origen) {
+  const did = idValido(p.did);
+  if (!did) return err('Falta el envío');
+  const c = await db.prepare('SELECT forma, rendicion_id, comprobantes FROM cobros WHERE did = ?').bind(did).first();
+  if (!c) return err('Ese cobro no está cargado');
+  if (c.rendicion_id) return err('Ese cobro ya se rindió: no se puede cambiar');
+  if (!['transferencia', 'mixto'].includes(c.forma)) return err('Primero marcalo como transferencia');
+  const lista = listaComprobantes(c.comprobantes);
+  if (lista.length >= MAX_COMPROBANTES) return err(`Hasta ${MAX_COMPROBANTES} comprobantes por cobro`);
+  const subida = await subirImagen(env, p, origen);
+  if (!subida.ok) return subida;
+  lista.push(subida.id);
+  await db.prepare('UPDATE cobros SET comprobantes = ? WHERE did = ?').bind(JSON.stringify(lista), did).run();
+  return ok({ comprobantes: lista });
+}
+
+export async function quitarComprobante(db, p) {
+  const did = idValido(p.did);
+  if (!did) return err('Falta el envío');
+  const c = await db.prepare('SELECT rendicion_id, comprobantes FROM cobros WHERE did = ?').bind(did).first();
+  if (!c) return err('Ese cobro no está cargado');
+  if (c.rendicion_id) return err('Ese cobro ya se rindió: no se puede cambiar');
+  const lista = listaComprobantes(c.comprobantes).filter((u) => u !== String(p.url || ''));
+  await db.prepare('UPDATE cobros SET comprobantes = ? WHERE did = ?').bind(JSON.stringify(lista), did).run();
+  return ok({ comprobantes: lista });
 }

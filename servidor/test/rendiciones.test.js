@@ -28,6 +28,8 @@ async function visita({ cliente = 'HAPPE', dia = '2026-12-02', zona = 'Caba 1', 
   return did;
 }
 
+const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
 const pedir = (api, extra = {}) => api({ action: 'rendicion', cliente: 'HAPPE', desde: '2026-12-01', hasta: '2026-12-07', ...extra });
 
 describe('rendiciones', () => {
@@ -172,5 +174,25 @@ describe('rendiciones', () => {
       .toMatchObject({ fecha: '02/12/2026 19:00', chofer: 'Lucas Roa' });
     expect(primeraVisita(det([h(6, '01/12/2026 20:00'), h(5, '02/12/2026 18:00')]), 5)).toEqual({ entregado: true, final: true });
     expect(primeraVisita(det([h(14, '02/12/2026 10:00')]), 14)).toEqual({ sinVisita: true, final: true });
+  });
+
+  it('comprobantes: se suben y se quitan en cobros con transferencia, y no después de rendir', async () => {
+    const { cobros, nume } = await conCobros();
+    const efe = await envio({ forma: 'efectivo' });
+    const tr = await envio({ forma: 'transferencia' });
+    const foto = { mime: 'image/png', data: 'data:image/png;base64,' + PNG_1PX };
+    expect(await cobros({ action: 'cobro_comprobante', did: efe, ...foto })).toMatchObject({ ok: false });
+    expect((await nume({ action: 'cobro_comprobante', did: tr, ...foto })).ok).toBe(false);
+    const r = await cobros({ action: 'cobro_comprobante', did: tr, ...foto });
+    expect(r.ok).toBe(true);
+    expect(r.comprobantes).toHaveLength(1);
+    expect(r.comprobantes[0]).toMatch(/\/img\/[0-9a-f-]{36}\.png$/);
+    const lista = await cobros({ action: 'cobros', desde: '2026-12-01', hasta: '2026-12-07' });
+    expect(JSON.parse(lista.cobros.find((x) => x.did === tr).comprobantes)).toEqual(r.comprobantes);
+    expect((await cobros({ action: 'cobro_comprobante_quitar', did: tr, url: r.comprobantes[0] })).comprobantes).toEqual([]);
+
+    await cobros({ action: 'cobro_comprobante', did: tr, ...foto });
+    await cobros({ action: 'rendicion_marcar', cliente: 'HAPPE', desde: '2026-12-01', hasta: '2026-12-07', dids: [efe, tr] });
+    expect(await cobros({ action: 'cobro_comprobante', did: tr, ...foto })).toMatchObject({ ok: false });
   });
 });

@@ -71,7 +71,7 @@ function pintarUsuarios() {
   _pocasEmpresas = empresas.length <= POCAS_EMPRESAS;
 
   const grupos = [grupoUsuarios('planet', 'Equipo Planet', dePlanet, coincide)]
-    .concat(deCobros.length ? [grupoUsuarios('cobros', 'Solo Cobros', deCobros, coincide)] : [])
+    .concat(deCobros.length ? [grupoUsuarios('cobros', 'Solo Contrareembolso', deCobros, coincide)] : [])
     .concat(deColectas.length ? [grupoUsuarios('colectas', 'Solo Colectas', deColectas, coincide)] : [])
     .concat(deSecciones.length ? [grupoUsuarios('secciones', 'Solo algunas secciones', deSecciones, coincide)] : [])
     .concat(deChoferes.length ? [grupoUsuarios('chofer', 'Choferes de colectas (se manejan desde Colectas → Choferes)', deChoferes, coincide)] : [])
@@ -124,8 +124,8 @@ function filaUsuario(u) {
         <div class="nombre">${esc(u.nombre)}</div>
         <div class="usuario">${esc(u.usuario)}${turno ? ` · <span class="fila-turno">🕑 ${turno}</span>` : ''}</div>
       </div>
-      ${u.team === 'cobros' ? '<span class="etiqueta cobros">Solo Cobros</span>'
-        : (u.team === 'planet' || u.team === 'secciones') && Number(u.cobros) === 1 ? '<span class="etiqueta cobros">Cobros</span>' : ''}
+      ${u.team === 'cobros' ? '<span class="etiqueta cobros">Solo Contrareembolso</span>'
+        : (u.team === 'planet' || u.team === 'secciones') && Number(u.cobros) === 1 ? '<span class="etiqueta cobros">Contrareembolso</span>' : ''}
       ${u.team === 'colectas' ? '<span class="etiqueta colectas">Solo Colectas</span>'
         : (u.team === 'planet' || u.team === 'secciones') && Number(u.colectas) === 1 ? '<span class="etiqueta colectas">Colectas</span>' : ''}
       ${u.team === 'chofer' ? '<span class="etiqueta colectas">Chofer</span>' : ''}
@@ -147,7 +147,7 @@ function filaEditandoUsuario(u) {
         <div class="field"><label>Nombre</label><input type="text" id="eu-nombre" value="${esc(u.nombre)}"></div>
         <div class="field"><label>Equipo</label>
           <select id="eu-team" onchange="$('eu-cliente-wrap').hidden = this.value !== 'cliente'; $('eu-turno-wrap').hidden = this.value !== 'planet'; $('eu-cobros-wrap').hidden = this.value !== 'planet' && this.value !== 'secciones'; $('eu-role-wrap').hidden = ['cobros', 'colectas', 'secciones'].includes(this.value)">
-            ${opcion('planet', 'Planet', u.team)}${opcion('cliente', 'Cliente', u.team)}${opcion('secciones', 'Solo algunas secciones', u.team)}${opcion('cobros', 'Solo Cobros', u.team)}${opcion('colectas', 'Solo Colectas', u.team)}
+            ${opcion('planet', 'Planet', u.team)}${opcion('cliente', 'Cliente', u.team)}${opcion('secciones', 'Solo algunas secciones', u.team)}${opcion('cobros', 'Solo Contrareembolso', u.team)}${opcion('colectas', 'Solo Colectas', u.team)}
           </select>
         </div>
         <div class="field" id="eu-cliente-wrap"${u.team === 'cliente' ? '' : ' hidden'}><label>Empresa</label>
@@ -164,7 +164,7 @@ function filaEditandoUsuario(u) {
         </div>
         <div class="field" id="eu-cobros-wrap"${u.team === 'planet' || u.team === 'secciones' ? '' : ' hidden'}><label>Permisos</label>
           <label class="check-fila"><input type="checkbox" id="eu-cobros"${Number(u.cobros) === 1 ? ' checked' : ''}>
-            Ve <b>Cobros</b> <span class="field-hint">(cobros contra entrega)</span></label>
+            Ve <b>Contrareembolso</b></label>
           <label class="check-fila"><input type="checkbox" id="eu-colectas"${Number(u.colectas) === 1 ? ' checked' : ''}>
             Ve <b>Colectas</b> <span class="field-hint">(colectas del día, clientes y choferes)</span></label>
         </div>
