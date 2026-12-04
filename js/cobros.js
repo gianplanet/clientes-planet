@@ -280,7 +280,8 @@ function cobHtmlFila(c, conFecha) {
       ${c.forma === 'mixto' ? `<div class="cob-mixto-linea">Efectivo <b>${cobPlata(p.ef)}</b> + Transf. <b>${cobPlata(p.tr)}</b>${p.falta ? ` · <span class="falta">debe ${cobPlata(p.falta)}</span>` : ''}</div>` : ''}
     </div>
     <div class="cob-monto">${cobPlata(c.monto)}</div>
-    ${cobMixto && cobMixto.did === c.did ? cobHtmlMixto(c)
+    ${c.rendicion_id ? `<div class="cob-formas" title="${esc(quien)}"><span class="cob-rendido">${esc(COB_FORMAS[c.forma] || '')} · rendido ✓</span></div>`
+      : cobMixto && cobMixto.did === c.did ? cobHtmlMixto(c)
       : `<div class="cob-formas" title="${esc(quien)}">${boton('efectivo')}${boton('transferencia')}${boton('mixto')}${boton('debe')}</div>`}
   </div>`;
 }

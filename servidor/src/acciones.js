@@ -21,6 +21,7 @@ import {
 import { subirImagen } from './imagenes.js';
 import { guardarSuscripcion, borrarSuscripcion, avisarA } from './push.js';
 import { listarCobros, traerCobros, marcarCobro } from './cobros.js';
+import { verRendicion, marcarRendicion, anularRendicion, transferenciaA, listarTarifas, guardarTarifa, guardarZona } from './rendiciones.js';
 import {
   datosColectas, guardarChofer, guardarPunto, verDia, agregarColecta, quitarColecta, guardarColecta, resumenColectas, filaNueva,
   confirmarColecta, guardarRuta, ubicarPunto,
@@ -86,6 +87,14 @@ const ACCIONES = {
   cobros: { acceso: 'cobros', fn: ({ db, env, p }) => listarCobros(db, env, p) },
   cobros_traer: { acceso: 'cobros', fn: ({ db, env, p }) => traerCobros(db, env, p) },
   cobro_marcar: { acceso: 'cobros', fn: ({ db, me, p }) => marcarCobro(db, me, p) },
+  // Rendiciones a los clientes con cobro (anular y cambiar tarifas: solo admin, se revisa adentro)
+  rendicion: { acceso: 'cobros', fn: ({ db, env, p }) => verRendicion(db, env, p) },
+  rendicion_marcar: { acceso: 'cobros', fn: ({ db, env, me, p }) => marcarRendicion(db, env, me, p) },
+  rendicion_anular: { acceso: 'cobros', fn: ({ db, me, p }) => anularRendicion(db, me, p) },
+  cobro_transf_a: { acceso: 'cobros', fn: ({ db, p }) => transferenciaA(db, p) },
+  cob_tarifas: { acceso: 'cobros', fn: ({ db }) => listarTarifas(db) },
+  cob_tarifa_guardar: { acceso: 'cobros', fn: ({ db, me, p }) => guardarTarifa(db, me, p) },
+  cob_zona_guardar: { acceso: 'cobros', fn: ({ db, p }) => guardarZona(db, p) },
 
   // Colectas
   col_datos: {

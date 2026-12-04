@@ -246,6 +246,11 @@
 
         <!-- Planet sub: Cobros contra entrega (solo quien tiene el permiso) -->
         <div class="planet-sub" id="planet-cobros">
+          <div class="col-tabs" role="tablist">
+            <button class="col-tab on" data-v="cobros" onclick="cobVista('cobros')">Cobros</button>
+            <button class="col-tab" data-v="rend" onclick="cobVista('rend')">Rendiciones</button>
+          </div>
+          <div class="col-vista on" id="cob-v-cobros">
           <div class="met-controles cob-controles">
             <div class="cob-fechas">
               <label>Entregados del <input type="date" id="cob-desde" onchange="cobCambiarFechas()"></label>
@@ -272,6 +277,26 @@
           </div>
           <div class="client-filter" id="cob-clientes"></div>
           <div id="cob-contenido"></div>
+          </div>
+
+          <!-- Rendiciones a los clientes con cobro (se arma en js/rendiciones.js) -->
+          <div class="col-vista" id="cob-v-rend">
+            <div class="met-controles cob-controles">
+              <label class="ren-cliente">Cliente <select id="ren-cliente" onchange="renCargar()"></select></label>
+              <div class="cob-fechas">
+                <label>Entregados del <input type="date" id="ren-desde" onchange="renCargar()"></label>
+                <label>al <input type="date" id="ren-hasta" onchange="renCargar()"></label>
+              </div>
+              <div class="cob-atajos">
+                <button class="btn-chico" onclick="renAtajo('ayer')">Ayer</button>
+                <button class="btn-chico" onclick="renAtajo('semana')">Semana pasada</button>
+                <button class="btn-chico" onclick="renAtajo('mes')">Este mes</button>
+              </div>
+              <button class="btn-chico" onclick="renVerTarifas()">Tarifas</button>
+            </div>
+            <div class="cob-estado" id="ren-estado"></div>
+            <div id="ren-contenido"></div>
+          </div>
         </div>
 
         <!-- Planet sub: Colectas (solo quien tiene el permiso; se arma en js/colectas.js) -->
@@ -553,7 +578,8 @@
 <script src="js/planet.js?v=19"></script>
 <script src="js/metricas.js?v=14"></script>
 <script src="js/xlsx.js?v=16"></script>
-<script src="js/cobros.js?v=25"></script>
+<script src="js/cobros.js?v=26"></script>
+<script src="js/rendiciones.js?v=1"></script>
 <script src="js/colectas.js?v=11"></script>
 <script src="js/chofer.js?v=4"></script>
 <script src="js/rutas.js?v=6"></script>

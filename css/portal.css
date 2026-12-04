@@ -1366,3 +1366,18 @@ body {
 .chf-conf.confirmada { color: var(--success-text); }
 .chf-ruta-btn { display: block; text-align: center; margin: 0 0 12px; }
 .col-detalle { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+
+/* ── Rendiciones (dentro de Cobros) ── */
+.ren-cliente { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); }
+.ren-cliente select, .ren-tabla select, .ren-zona select { font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--card-border); background: var(--card); color: var(--text); }
+.ren-aviso { border: 1px solid var(--card-border); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 14px; font-size: 13px; color: var(--text); background: var(--surface); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ren-aviso.alerta { border-color: var(--warning); background: var(--warning-bg); color: var(--warning-text); flex-direction: column; align-items: flex-start; }
+.ren-aviso.ok { border-color: var(--success-text); background: var(--success-bg); color: var(--success-text); }
+.ren-zona { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ren-neto .met-valor { color: var(--primary); }
+.ren-acciones { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.ren-acciones .btn-send[disabled] { opacity: .5; cursor: not-allowed; }
+.ren-titulo { font-size: 15px; margin: 22px 0 10px; color: var(--text); }
+.col-tabla .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ren-precio { width: 96px; text-align: right; font: inherit; font-size: 13px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--card-border); background: var(--card); color: var(--text); }
+.cob-rendido { font-size: 12px; font-weight: 600; color: var(--success-text); }

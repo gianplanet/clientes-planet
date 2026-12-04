@@ -25,11 +25,11 @@ const DETALLES_POR_TANDA = 40;    // + las páginas del listado y el login, por 
 const PENDIENTES_TTL_S = 600;     // lo que quedó por traer, entre una tanda y la siguiente
 const MAX_RANGO_DIAS = 62;
 
-const diaValido = (v) => {
+export const diaValido = (v) => {
   const s = texto(v, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + 'T12:00:00Z')) ? s : '';
 };
-const sumarDias = (dia, n) => new Date(Date.parse(dia + 'T12:00:00Z') + n * DIA_MS).toISOString().slice(0, 10);
+export const sumarDias = (dia, n) => new Date(Date.parse(dia + 'T12:00:00Z') + n * DIA_MS).toISOString().slice(0, 10);
 // "29/10/2026 20:48" → "2026-10-29". Lo entregado de madrugada (antes de
 // HORA_CORTE) es de la ruta del día anterior y cuenta para ese día.
 const HORA_CORTE = 6;
@@ -40,7 +40,7 @@ const diaDeFechaAR = (s) => {
   return m[4] !== undefined && Number(m[4]) < HORA_CORTE ? sumarDias(dia, -1) : dia;
 };
 
-function rango(p) {
+export function rango(p) {
   const desde = diaValido(p.desde), hasta = diaValido(p.hasta);
   if (!desde || !hasta) return { error: 'Faltan las fechas' };
   if (desde > hasta) return { error: 'La fecha "desde" es posterior a "hasta"' };
@@ -63,7 +63,7 @@ export async function listarCobros(db, env, p) {
   if (r.error) return err(r.error);
   const arrastreDesde = diaValido(env.COBROS_DESDE) || sumarDias(r.desde, -ARRASTRE_POR_DEFECTO_DIAS);
   const columnas = `c.did, c.cliente, c.tracking, c.destinatario, c.direccion, c.chofer, c.monto, c.entregado, c.dia,
-            c.forma, c.pago_efectivo, c.pago_transferencia, c.marcado_por, c.marcado_en,
+            c.forma, c.pago_efectivo, c.pago_transferencia, c.marcado_por, c.marcado_en, c.rendicion_id,
             COALESCE(u.nombre, c.marcado_por) AS marcado_nombre
      FROM cobros c LEFT JOIN usuarios u ON lower(u.usuario) = lower(c.marcado_por)`;
   const orden = 'ORDER BY c.chofer, c.dia, c.entregado';
@@ -91,7 +91,7 @@ async function pendientesDeLightdata(db, env, r) {
     const res = await entregadosDe(env, cliente, sumarDias(r.desde, -VENTANA_DIAS), r.hasta);
     if (res.error) return null;
     for (const row of res.rows) {
-      if (idValido(row.did)) filas.push({ did: Number(row.did), cliente, tracking: texto(row.tracking, 60), chofer: texto(row.namecadete, 150) });
+      if (idValido(row.did)) filas.push({ did: Number(row.did), cliente, tracking: texto(row.tracking, 60), chofer: texto(row.namecadete, 150), zona: texto(row.zona, 40) });
     }
   }
   // Los que ya están guardados no se vuelven a pedir (D1: hasta 100 valores por consulta)
@@ -101,6 +101,11 @@ async function pendientesDeLightdata(db, env, r) {
     const { results } = await db.prepare(`SELECT did FROM cobros WHERE did IN (${parte.map(() => '?').join(',')})`)
       .bind(...parte).all();
     for (const x of results) guardados.add(Number(x.did));
+  }
+  // A los ya guardados sin zona (de antes de Rendiciones) se les completa
+  const sinZona = filas.filter((f) => guardados.has(f.did) && f.zona);
+  for (let i = 0; i < sinZona.length; i += 50) {
+    await db.batch(sinZona.slice(i, i + 50).map((f) => db.prepare("UPDATE cobros SET zona = ? WHERE did = ? AND zona = ''").bind(f.zona, f.did)));
   }
   return { pendientes: filas.filter((f) => !guardados.has(f.did)), revisados: filas.length };
 }
@@ -139,10 +144,10 @@ export async function traerCobros(db, env, p) {
     const dia = d && diaDeFechaAR(d.entregado);
     if (!dia) return;
     ops.push(db.prepare(
-      `INSERT OR IGNORE INTO cobros (did, cliente, tracking, destinatario, direccion, chofer, monto, entregado, dia, traido_en)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT OR IGNORE INTO cobros (did, cliente, tracking, destinatario, direccion, chofer, monto, entregado, dia, traido_en, zona)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(f.did, f.cliente, f.tracking, texto(d.destinatario, 150), texto(d.direccion, 300), f.chofer,
-           d.monto, texto(d.entregado, 20), dia, ahora));
+           d.monto, texto(d.entregado, 20), dia, ahora, f.zona || ''));
   });
   if (ops.length) await db.batch(ops);
   if (kv) {
@@ -171,8 +176,9 @@ export async function marcarCobro(db, me, p) {
   if (!did) return err('Falta el envío');
   let forma = p.forma ? String(p.forma) : '';
   if (forma && !FORMAS.includes(forma)) return err('La forma de pago tiene que ser efectivo, transferencia, mixto o debe');
-  const actual = await db.prepare('SELECT forma, monto, pago_efectivo, pago_transferencia FROM cobros WHERE did = ?').bind(did).first();
+  const actual = await db.prepare('SELECT forma, monto, pago_efectivo, pago_transferencia, rendicion_id FROM cobros WHERE did = ?').bind(did).first();
   if (!actual) return err('Ese cobro no está cargado');
+  if (actual.rendicion_id) return err('Ese cobro ya se le rindió al cliente: no se puede cambiar');
 
   let ef = 0, tr = 0;
   if (forma === 'mixto') {
