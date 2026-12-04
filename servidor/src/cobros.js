@@ -13,6 +13,19 @@ import { entregadosDe, datosDeCobro, cookieLightdata } from './lightdata.js';
 
 // Clientes con cobro, tal cual se llaman en Lightdata
 export const CLIENTES_COBRO = ['HAPPE', 'Tienda Directa.ar', 'BigOutlet'];
+// Si un cliente cambia de nombre en Lightdata, acá se suma el nombre nuevo: en
+// el portal sigue con el de siempre (cobros, tarifas y rendiciones no se pierden)
+// y se busca en Lightdata con todos sus nombres.
+const NOMBRES_LIGHTDATA = { 'Tienda Directa.ar': ['Tienda Directa.ar', 'ALAMIA'] };
+export async function deTodosSusNombres(listar, env, cliente, desde, hasta) {
+  const rows = [];
+  for (const nombre of NOMBRES_LIGHTDATA[cliente] || [cliente]) {
+    const res = await listar(env, nombre, desde, hasta);
+    if (res.error) return res;
+    rows.push(...res.rows);
+  }
+  return { rows };
+}
 // 'debe' = se revisó y quedó sin pagar (o el chofer no lo rindió): se arrastra a los días siguientes
 // 'mixto' = parte en efectivo y parte por transferencia (pago_efectivo + pago_transferencia);
 //           si no llegan al monto, lo que falta cuenta como debe y también se arrastra
@@ -33,7 +46,7 @@ export const sumarDias = (dia, n) => new Date(Date.parse(dia + 'T12:00:00Z') + n
 // "29/10/2026 20:48" → "2026-10-29". Lo entregado de madrugada (antes de
 // HORA_CORTE) es de la ruta del día anterior y cuenta para ese día.
 const HORA_CORTE = 6;
-const diaDeFechaAR = (s) => {
+export const diaDeFechaAR = (s) => {
   const m = String(s || '').match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{1,2}):)?/);
   if (!m) return '';
   const dia = `${m[3]}-${m[2]}-${m[1]}`;
@@ -88,7 +101,7 @@ export async function listarCobros(db, env, p) {
 async function pendientesDeLightdata(db, env, r) {
   const filas = [];
   for (const cliente of CLIENTES_COBRO) {
-    const res = await entregadosDe(env, cliente, sumarDias(r.desde, -VENTANA_DIAS), r.hasta);
+    const res = await deTodosSusNombres(entregadosDe, env, cliente, sumarDias(r.desde, -VENTANA_DIAS), r.hasta);
     if (res.error) return null;
     for (const row of res.rows) {
       if (idValido(row.did)) filas.push({ did: Number(row.did), cliente, tracking: texto(row.tracking, 60), chofer: texto(row.namecadete, 150), zona: texto(row.zona, 40) });

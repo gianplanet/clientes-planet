@@ -299,10 +299,17 @@ const fechaPanel = (iso) => iso.split('-').reverse().join('/');
 // ("aaaa-mm-dd"). El filtro de fecha del panel no sirve para el día de entrega:
 // ese sale del historial (ver datosDeCobro). Devuelve { rows, cookie } o { error }.
 // La 1ª página dice cuántas hay; las demás se piden todas juntas.
-export async function entregadosDe(env, cliente, desde, hasta) {
+export const entregadosDe = (env, cliente, desde, hasta) => listarDe(env, cliente, desde, hasta, ESTADOS_ENTREGADO);
+
+// Los que no están entregados (para Rendiciones: los visitados se cobran igual).
+// Quedan afuera "a retirar" y "cancelado", que nunca salieron.
+const ESTADOS_NO_ENTREGADO = ['0', '1', '2', '3', '6', '10', '11', '12', '13', '14', '15', '22', '23', '30', '31'];
+export const noEntregadosDe = (env, cliente, desde, hasta) => listarDe(env, cliente, desde, hasta, ESTADOS_NO_ENTREGADO);
+
+async function listarDe(env, cliente, desde, hasta, estados) {
   try {
     const filtro = {
-      nombrecliente: cliente, estado: ESTADOS_ENTREGADO.join(','),
+      nombrecliente: cliente, estado: estados.join(','),
       fecha_desde: fechaPanel(desde), fecha_hasta: fechaPanel(hasta), tipo_fecha: '1',
     };
     // Desde la 2ª página `rows` puede venir como objeto en vez de lista
@@ -329,6 +336,46 @@ export async function entregadosDe(env, cliente, desde, hasta) {
   } catch (e) {
     return { error: true, detalle: String(e.message || e) };
   }
+}
+
+// ── VISITAS (para Rendiciones) ──
+// Un envío no entregado se le cobra al cliente si el chofer fue: la primera vez
+// que quedó No entregado, No entregado 2ª visita, Rechazado o Dirección
+// incorrecta estando asignado a un chofer. "No visitado" no cuenta, ni lo que
+// estaba asignado al depósito ("DD Deposito Deposito").
+const ESTADOS_VISITA = ['6', '10', '15', '22'];
+const ESTADOS_SIN_VUELTA = ['8', '14', '23'];   // cancelado, devuelto, robado: ya no va a haber visita
+const esDeposito = (nombre) => /dep[oó]sito/i.test(String(nombre || ''));
+// "03/12/2026 22:43" → número comparable (aaaammddhhmm)
+const ordenFecha = (s) => {
+  const m = String(s || '').match(/^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2})/);
+  return m ? Number(m[3] + m[2] + m[1] + m[4].padStart(2, '0') + m[5]) : 0;
+};
+
+// Del detalle de Lightdata: { entregado } si se entregó (eso va por Cobros);
+// { fecha, estado, chofer } con la primera visita que cuenta; o { sinVisita, final }.
+// `final`: ya no puede cambiar (se encontró la visita o el envío terminó sin ir).
+export function primeraVisita(det, estadoActual) {
+  const historial = (det && det.historial) || [];
+  if (historial.some((x) => ESTADOS_ENTREGADO.includes(String(x.estado)))) return { entregado: true, final: true };
+  const asign = ((det && det.asignaciones) || [])
+    .map((a) => ({ chofer: String(a.operador || '').trim(), t: ordenFecha(a.fecha) }))
+    .filter((a) => a.t).sort((a, b) => a.t - b.t);
+  const visitas = historial.filter((x) => ESTADOS_VISITA.includes(String(x.estado)))
+    .map((x) => ({ fecha: String(x.fecha || ''), estado: Number(x.estado), t: ordenFecha(x.fecha) }))
+    .filter((x) => x.t).sort((a, b) => a.t - b.t);
+  for (const v of visitas) {
+    const antes = asign.filter((a) => a.t <= v.t);
+    const chofer = (antes.length ? antes[antes.length - 1] : asign[0] || {}).chofer || '';
+    if (!esDeposito(chofer)) return { fecha: v.fecha, estado: v.estado, chofer, final: true };
+  }
+  return { sinVisita: true, final: ESTADOS_SIN_VUELTA.includes(String(estadoActual)) };
+}
+
+export async function visitaDe(cookie, did, estadoActual) {
+  const det = await pedirDetalle(cookie, did).catch(() => null);
+  if (!det || !det.header) return null;
+  return primeraVisita(det, estadoActual);
 }
 
 // La cookie de sesión vigente (para seguir pidiendo detalles sin volver a listar)

@@ -57,6 +57,27 @@ async function renCargar(id) {
   if (id) r.anteriores = renDatos ? renDatos.anteriores : [];
   renDatos = r;
   renPintar();
+  if (!id) renTraerVisitas(p);
+}
+
+// Busca en Lightdata los no entregados que se visitaron (de a tandas). Una vez
+// por cliente y fechas en cada visita a la pantalla; al terminar, recarga.
+const renTraidos = {};
+async function renTraerVisitas(p) {
+  const clave = p.cliente + '|' + p.desde + '|' + p.hasta;
+  if (renTraidos[clave]) return;
+  renTraidos[clave] = true;
+  let revisados = 0;
+  for (let vuelta = 0; vuelta < 40; vuelta++) {
+    renEstado(`Buscando no entregados visitados en Lightdata… ${revisados ? revisados + ' revisados' : ''}`);
+    const r = await api({ action: 'rendicion_traer', cliente: p.cliente, desde: p.desde, hasta: p.hasta, seguir: vuelta > 0 });
+    if (!r.ok) { renTraidos[clave] = false; return renEstado(r.error || 'No se pudo leer Lightdata', true); }
+    revisados += r.revisados;
+    if (!r.faltan) break;
+  }
+  renEstado('');
+  const sigue = renDatos && !renDatos.rendicion && renDatos.cliente === p.cliente && renDatos.desde === p.desde && renDatos.hasta === p.hasta;
+  if (revisados && sigue) renCargar();
 }
 
 // Cuánto entró de cada forma en un envío
@@ -79,7 +100,7 @@ function renPintar() {
   html += `<div class="met-grid">
     ${tile('Efectivo', cobPlata(t.efectivo), 'cobrado por los choferes')}
     ${tile('Transferencias', cobPlata(t.transferencia), t.transferencia_cliente ? `recibió Planet · el cliente recibió ${cobPlata(t.transferencia_cliente)}` : 'recibió Planet')}
-    ${tile('Envíos', '− ' + cobPlata(t.costo), `${cobPlural(t.envios, 'envío')} · sin IVA`)}
+    ${tile('Envíos', '− ' + cobPlata(t.costo), `${cobPlural(t.entregados || 0, 'entregado')} + ${cobPlural(t.visitas || 0, 'visitado sin entregar', 'visitados sin entregar')} · sin IVA`)}
     ${tile(t.neto >= 0 ? 'Neto a rendir' : 'El cliente le debe a Planet', cobPlata(Math.abs(t.neto)), 'efectivo + transferencias − envíos', 'ren-neto')}
   </div>`;
 
@@ -95,8 +116,8 @@ function renPintar() {
       entran en la rendición cuando se cobren.</div>`;
   }
 
+  const puedeCambiar = !hecha;
   if (r.items.length) {
-    const puedeCambiar = !hecha;
     html += `<div class="ren-acciones">
       <button class="btn-send" onclick="renExcel()">Bajar Excel</button>
       ${puedeCambiar ? `<button class="btn-send ren-rendir" onclick="renMarcar()" ${r.sinTarifa.length ? 'disabled title="Hay envíos sin tarifa"' : ''}>Marcar rendido</button>` : ''}
@@ -119,6 +140,21 @@ function renPintar() {
     </table></div>`;
   } else if (!hecha) {
     html += `<div class="empty-state"><p>No hay cobros para rendir de ${esc(r.cliente)} en esas fechas.</p></div>`;
+  }
+  const visitas = r.visitas || [];
+  if (visitas.length) {
+    if (!r.items.length) html += `<div class="ren-acciones"><button class="btn-send" onclick="renExcel()">Bajar Excel</button>
+      ${!hecha ? `<button class="btn-send ren-rendir" onclick="renMarcar()" ${r.sinTarifa.length ? 'disabled' : ''}>Marcar rendido</button>` : ''}</div>`;
+    html += `<h3 class="ren-titulo">No entregados visitados · ${cobPlural(visitas.filter(v => !v.no_cobrar).length, 'envío')} · ${cobPlata(r.totales.costo_visitas || 0)}</h3>
+      <p class="ren-nota">Se cobra la primera visita de un chofer. "No visitado" y lo que estaba en el depósito no aparecen.</p>
+      <div class="col-tabla-wrap"><table class="col-tabla ren-tabla">
+      <tr><th>Visita</th><th>Tracking</th><th>Chofer</th><th>Estado</th><th>Zona</th><th class="num">Envío</th><th></th></tr>
+      ${visitas.map(v => `<tr class="${v.no_cobrar ? 'ren-sacado' : ''}"><td>${cobDiaTexto(v.dia)}${v.tarde ? ' <span class="cob-tarde">de antes</span>' : ''}</td>
+        <td>${esc(v.tracking)}</td><td>${esc(v.chofer)}</td><td>${esc(v.estadoTexto || '')}</td>
+        <td>${esc(v.zona || '—')}<small>${REN_NIVELES[v.nivel] || 'sin tarifa'}</small></td>
+        <td class="num">${v.no_cobrar ? 'no se cobra' : v.nivel ? cobPlata(v.precio) : '—'}</td>
+        <td>${hecha ? '' : `<button class="btn-chico" onclick="renNoCobrar(${v.did}, ${v.no_cobrar ? 'false' : 'true'})">${v.no_cobrar ? 'Cobrar' : 'No cobrar'}</button>`}</td></tr>`).join('')}
+    </table></div>`;
   }
 
   if (!hecha && r.anteriores && r.anteriores.length) {
@@ -147,11 +183,17 @@ async function renTransfA(did, a) {
   renCargar();
 }
 
+async function renNoCobrar(did, no) {
+  const r = await api({ action: 'cob_visita_no_cobrar', did, no_cobrar: no });
+  if (!r.ok) toast(r.error || 'No se pudo cambiar');
+  renCargar();
+}
+
 async function renMarcar() {
   const r = renDatos, t = r.totales;
   const texto = t.neto >= 0 ? `rendirle ${cobPlata(t.neto)}` : `cobrarle ${cobPlata(-t.neto)}`;
   if (!confirm(`¿Marcar como rendido a ${r.cliente}?\n\n${cobPlural(t.envios, 'envío')} · hay que ${texto}.\nDespués esos cobros ya no se pueden cambiar.`)) return;
-  const res = await api({ action: 'rendicion_marcar', cliente: r.cliente, desde: r.desde, hasta: r.hasta, dids: r.items.map(c => c.did) });
+  const res = await api({ action: 'rendicion_marcar', cliente: r.cliente, desde: r.desde, hasta: r.hasta, dids: r.items.map(c => c.did), visitas: (r.visitas || []).map(v => v.did) });
   if (!res.ok) { toast(res.error || 'No se pudo marcar'); return renCargar(); }
   toast('✓ Rendición guardada');
   await renCargar();
@@ -215,11 +257,22 @@ function renExcel() {
       { v: `${c.zona || '—'} (${REN_NIVELES[c.nivel] || 'sin tarifa'})`, e: 'celda' }, { v: c.monto, e: 'plata' },
       { v: forma, e: 'ajustar' }, { v: c.precio || 0, e: 'plata' }]);
   }
+  const vis = (r.visitas || []).filter(v => !v.no_cobrar);
+  if (vis.length) {
+    fila([]);
+    titulo(`No entregados visitados (${vis.length}) · se cobra el envío`, 'grupo');
+    fila(['Visita', 'Tracking', 'Chofer', 'Zona', 'Estado', '', 'Envío'].map(v => ({ v, e: 'encabezado' })));
+    for (const v of vis) {
+      fila([{ v: v.fecha || cobDiaTexto(v.dia), e: 'celda' }, { v: v.tracking, e: 'celda' }, { v: v.chofer || '', e: 'ajustar' },
+        { v: `${v.zona || '—'} (${REN_NIVELES[v.nivel] || 'sin tarifa'})`, e: 'celda' }, { v: v.estadoTexto || '', e: 'ajustar' }, { e: 'celda' },
+        { v: v.precio || 0, e: 'plata' }]);
+    }
+  }
   fila([]);
   total(`Efectivo cobrado`, t.efectivo);
   total(`Transferencias recibidas por Planet`, t.transferencia);
   if (t.transferencia_cliente) total(`Transferencias que recibió ${cliente} (no se rinden)`, t.transferencia_cliente);
-  total(`Envíos (${t.envios}) · sin IVA`, -t.costo);
+  total(`Envíos (${t.entregados || 0} entregados + ${t.visitas || 0} visitados sin entregar) · sin IVA`, -t.costo);
   total(t.neto >= 0 ? 'NETO A RENDIR' : `${cliente} LE DEBE A PLANET`, Math.abs(t.neto));
 
   const blob = crearXlsx({ nombre: `Rendición ${cobNombreCorto(cliente)}`, anchos: [17, 15, 26, 22, 13, 20, 12], filas, combinar, horizontal: true });

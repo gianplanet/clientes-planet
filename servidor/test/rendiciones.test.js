@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { crearUsuario, entrar, escenario, db } from './ayuda.js';
+import { primeraVisita } from '../src/lightdata.js';
 
 // Planet con permiso de Cobros (admin y común) y un usuario "solo Cobros"
 async function conCobros() {
@@ -20,6 +21,13 @@ async function envio({ cliente = 'HAPPE', dia = '2026-12-01', monto = 50000, zon
   return did;
 }
 
+async function visita({ cliente = 'HAPPE', dia = '2026-12-02', zona = 'Caba 1', estado = 6 } = {}) {
+  const did = ++sig;
+  await db.prepare(`INSERT INTO cob_visitas (did, cliente, tracking, chofer, zona, estado, fecha, dia, final) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`)
+    .bind(did, cliente, 'V' + did, 'Ana Chofer', zona, estado, dia.split('-').reverse().join('/') + ' 18:00', dia).run();
+  return did;
+}
+
 const pedir = (api, extra = {}) => api({ action: 'rendicion', cliente: 'HAPPE', desde: '2026-12-01', hasta: '2026-12-07', ...extra });
 
 describe('rendiciones', () => {
@@ -35,7 +43,7 @@ describe('rendiciones', () => {
 
     const r = await pedir(cobros);
     expect(r.ok).toBe(true);
-    expect(r.totales).toEqual({ envios: 3, efectivo: 60000, transferencia: 60000, transferencia_cliente: 0, costo: 4124 + 5777 + 7430, neto: 120000 - 17331 });
+    expect(r.totales).toMatchObject({ envios: 3, efectivo: 60000, transferencia: 60000, transferencia_cliente: 0, costo: 4124 + 5777 + 7430, neto: 120000 - 17331 });
     expect(r.sinCobrar).toHaveLength(2);
     expect(r.sinTarifa).toEqual([]);
   });
@@ -101,6 +109,7 @@ describe('rendiciones', () => {
     expect((await cobros({ action: 'cob_tarifa_guardar', cliente: 'HAPPE', nivel: 'mismo', precio: 5000 })).ok).toBe(false);
     expect((await admin({ action: 'cob_tarifa_guardar', cliente: 'HAPPE', nivel: 'mismo', precio: '5000,50' })).ok).toBe(true);
     expect((await cobros({ action: 'cob_tarifas' })).tarifas.find((x) => x.cliente === 'HAPPE' && x.nivel === 'mismo').precio).toBe(5000.5);
+    await admin({ action: 'cob_tarifa_guardar', cliente: 'HAPPE', nivel: 'mismo', precio: 4123.97 });   // las tarifas no se borran entre pruebas
   });
 
   it('un cliente o alguien de Planet sin el permiso no ve ni toca rendiciones', async () => {
@@ -117,5 +126,51 @@ describe('rendiciones', () => {
       ]) expect((await api(p)).ok).toBe(false);
     }
     expect((await db.prepare('SELECT transf_a FROM cobros WHERE did = ?').bind(did).first()).transf_a).toBe('planet');
+  });
+
+  it('los no entregados visitados se cobran sin plata cobrada, una sola vez y se pueden sacar a mano', async () => {
+    const { cobros, admin } = await conCobros();
+    await envio({ monto: 50000 });                                   // entregado: 4124
+    const v1 = await visita({ zona: 'Norte 1A' });                   // visitado: 5777
+    const v2 = await visita({ zona: 'Sur 3', estado: 15 });          // rechazado: 7430
+    await visita({ dia: '2026-12-10' });                             // fuera de fecha
+    let r = await pedir(cobros);
+    expect(r.visitas.map((v) => v.did)).toEqual([v1, v2]);
+    expect(r.totales).toMatchObject({ envios: 3, entregados: 1, visitas: 2, efectivo: 50000, costo: 4124 + 5777 + 7430, neto: 50000 - 17331 });
+
+    expect((await cobros({ action: 'cob_visita_no_cobrar', did: v2, no_cobrar: true })).ok).toBe(true);
+    r = await pedir(cobros);
+    expect(r.totales).toMatchObject({ visitas: 1, costo: 4124 + 5777 });
+
+    const m = await cobros({ action: 'rendicion_marcar', cliente: 'HAPPE', desde: '2026-12-01', hasta: '2026-12-07',
+      dids: r.items.map((x) => x.did), visitas: r.visitas.map((x) => x.did) });
+    expect(m.ok).toBe(true);
+    expect((await pedir(cobros)).visitas).toEqual([]);
+    expect((await cobros({ action: 'rendicion', id: m.id })).visitas).toHaveLength(2);
+    expect((await cobros({ action: 'cob_visita_no_cobrar', did: v1, no_cobrar: true })).ok).toBe(false);
+
+    // Si después se entrega, ese envío ya no se vuelve a cobrar
+    await db.prepare(`INSERT INTO cobros (did, cliente, tracking, chofer, monto, entregado, dia, forma, zona) VALUES (?, 'HAPPE', 'x', 'Ana', 30000, '04/12/2026 18:00', '2026-12-04', 'efectivo', 'Norte 1A')`).bind(v1).run();
+    r = await pedir(cobros);
+    const ent = r.items.find((x) => x.did === v1);
+    expect(ent.precio).toBe(0);
+    expect(r.totales).toMatchObject({ efectivo: 30000, costo: 0 });
+    void admin;
+  });
+
+  it('primeraVisita: cuenta la primera visita de un chofer; no "No visitado", ni el depósito, ni lo entregado', () => {
+    const det = (historial, asignaciones = [{ operador: 'Jorge Matto', fecha: '01/12/2026 09:00' }]) => ({ historial, asignaciones });
+    const h = (estado, fecha) => ({ estado: String(estado), fecha });
+    expect(primeraVisita(det([h(1, '01/12/2026 10:00'), h(6, '01/12/2026 20:00'), h(10, '02/12/2026 19:00')]), 10))
+      .toEqual({ fecha: '01/12/2026 20:00', estado: 6, chofer: 'Jorge Matto', final: true });
+    expect(primeraVisita(det([h(13, '01/12/2026 21:00')]), 13)).toEqual({ sinVisita: true, final: false });
+    expect(primeraVisita(det([h(6, '01/12/2026 21:00'), h(14, '03/12/2026 09:00')], [{ operador: 'DD Deposito Deposito', fecha: '01/12/2026 08:00' }]), 14))
+      .toEqual({ sinVisita: true, final: true });
+    // Primero en el depósito, después salió con un chofer: cuenta la visita del chofer
+    expect(primeraVisita(det([h(6, '01/12/2026 12:00'), h(6, '02/12/2026 19:00')],
+      [{ operador: 'DD Deposito Deposito', fecha: '01/12/2026 08:00' }, { operador: 'Lucas Roa', fecha: '02/12/2026 10:00' }]), 6))
+      .toMatchObject({ fecha: '02/12/2026 19:00', chofer: 'Lucas Roa' });
+    expect(primeraVisita(det([h(6, '01/12/2026 20:00'), h(5, '02/12/2026 18:00')]), 5)).toEqual({ entregado: true, final: true });
+    expect(primeraVisita(det([h(14, '02/12/2026 10:00')]), 14)).toEqual({ sinVisita: true, final: true });
   });
 });

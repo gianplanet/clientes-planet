@@ -82,3 +82,23 @@ CREATE TABLE IF NOT EXISTS cob_rendiciones (
   hecha_en              INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_cob_rendiciones_cliente ON cob_rendiciones (cliente, id);
+
+-- Envíos NO entregados de los clientes con cobro: se le cobran al cliente si el
+-- chofer fue (primera visita: no entregado, 2ª visita, rechazado o dirección
+-- incorrecta, asignado a un chofer y no al depósito). Una sola vez por envío;
+-- si después se entrega, ese envío ya no se vuelve a cobrar.
+CREATE TABLE IF NOT EXISTS cob_visitas (
+  did           INTEGER PRIMARY KEY,                -- id del envío en Lightdata
+  cliente       TEXT NOT NULL,
+  tracking      TEXT NOT NULL DEFAULT '',
+  chofer        TEXT NOT NULL DEFAULT '',           -- el que fue a la visita
+  zona          TEXT NOT NULL DEFAULT '',
+  estado        INTEGER NOT NULL DEFAULT 0,         -- estado de esa visita (6, 10, 15, 22)
+  fecha         TEXT NOT NULL DEFAULT '',           -- "dd/mm/aaaa hh:mm" de la visita
+  dia           TEXT NOT NULL DEFAULT '',           -- día de la visita ('' = todavía no hubo)
+  final         INTEGER NOT NULL DEFAULT 0,         -- 1 = ya no cambia (no hace falta volver a mirarlo)
+  no_cobrar     INTEGER NOT NULL DEFAULT 0,         -- 1 = se sacó a mano de la rendición
+  rendicion_id  INTEGER NOT NULL DEFAULT 0,
+  revisado_en   INTEGER NOT NULL DEFAULT 0          -- ms
+);
+CREATE INDEX IF NOT EXISTS idx_cob_visitas_cliente ON cob_visitas (cliente, rendicion_id, dia);
