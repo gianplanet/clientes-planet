@@ -85,6 +85,25 @@ export function unirTandas(ts, hist, fecha, tipoExterna = () => 0) {
   return out;
 }
 
+// Varios clientes de Lightdata en el mismo lugar: las tandas a menos de MISMA_COLECTA_MIN
+// entre sí son la misma pasada del chofer → una colecta, con los paquetes sumados y el
+// detalle por cliente ("Cliente A 12 · Cliente B 5"). Con un solo cliente no cambia nada.
+export function juntarClientes(porCliente) {
+  if (porCliente.length === 1) return porCliente[0].tandas;
+  const todas = porCliente.flatMap(({ cliente, tandas: ts }) => ts.map((t) => ({ ...t, cliente })))
+    .sort((a, b) => minutos(a.retiro) - minutos(b.retiro));
+  const out = [];
+  for (const t of todas) {
+    const previa = out.find((o) => Math.abs(minutos(o.retiro) - minutos(t.retiro)) <= MISMA_COLECTA_MIN);
+    if (previa) {
+      previa.paquetes += t.paquetes;
+      if (minutos(t.ultimo) > minutos(previa.ultimo)) previa.ultimo = t.ultimo;
+      previa.porCliente[t.cliente] = (previa.porCliente[t.cliente] || 0) + t.paquetes;
+    } else out.push({ retiro: t.retiro, ultimo: t.ultimo, paquetes: t.paquetes, did: t.did, porCliente: { [t.cliente]: t.paquetes } });
+  }
+  return out.map(({ porCliente: pc, ...t }) => ({ ...t, detalle: Object.entries(pc).map(([c, n]) => `${c} ${n}`).join(' · ') }));
+}
+
 // quien → tipo de logística externa (0 si es un chofer o no se conoce)
 async function externas(db) {
   const { results } = await db.prepare('SELECT nombre, lightdata_nombre, externa FROM col_choferes WHERE externa > 0').all();
@@ -93,13 +112,17 @@ async function externas(db) {
   return (quien) => m.get(normalizar(quien)) || 0;
 }
 
-// Puntos de colecta por nombre (el de Colectas o el de Lightdata). Si no está con el
-// mismo nombre, uno que lo contenga ("Sarkarino Shop" ↔ "Sarkarino"); con nombres
+// Nombres de Lightdata de un punto: puede tener varios separados por coma, cuando en
+// el mismo lugar retiramos de varios clientes (ej. Working Depot)
+export const nombresLightdata = (p) => String(p.lightdata_nombre || '').split(',').map((n) => n.trim()).filter(Boolean);
+
+// Puntos de colecta por nombre (el de Colectas o alguno de los de Lightdata). Si no está
+// con el mismo nombre, uno que lo contenga ("Sarkarino Shop" ↔ "Sarkarino"); con nombres
 // cortos no, que "MMS" está adentro de muchos.
 function buscadorDePuntos(puntos) {
   const porNombre = {};
   for (const p of puntos) {
-    for (const n of new Set([normalizar(p.lightdata_nombre), normalizar(p.cliente)])) {
+    for (const n of new Set([...nombresLightdata(p).map(normalizar), normalizar(p.cliente)])) {
       if (n) (porNombre[n] = porNombre[n] || []).push(p);
     }
   }
@@ -146,7 +169,17 @@ async function pasoClientes(db, ld, fecha, desde, armarFila) {
   for (const c of deLightdata) c.puntos = buscar(c.cliente);
   const sinVincular = deLightdata.filter((c) => !c.puntos).map((c) => `${c.cliente.trim()} (${c.paquetes})`);
   const vinculados = deLightdata.filter((c) => c.puntos);
-  const tanda = vinculados.slice(desde, desde + POR_PASO);
+  // Los clientes de Lightdata que van al mismo lugar (mismos puntos) se procesan juntos:
+  // sus paquetes del mismo momento son una sola colecta
+  const porLugar = new Map();
+  for (const c of vinculados) {
+    const clave = c.puntos.map((p) => p.id).sort((a, b) => a - b).join(',');
+    if (!porLugar.has(clave)) porLugar.set(clave, { puntos: c.puntos, clientes: [] });
+    porLugar.get(clave).clientes.push(c);
+  }
+  const lugares = [...porLugar.values()];
+  const deEstePaso = lugares.slice(desde, desde + POR_PASO);
+  const tanda = deEstePaso.flatMap((l) => l.clientes);
   const ahora = Date.now();
   let actualizadas = 0, nuevas = 0;
   // Los paquetes de los clientes del paso, pedidos todos a la vez, y después
@@ -168,9 +201,11 @@ async function pasoClientes(db, ld, fecha, desde, armarFila) {
       .bind(fecha, cli.idCliente, t.did, t.quien, t.retiro, t.paquetes)),
   ]));
 
-  for (const [i, cli] of tanda.entries()) {
-    const ps = cli.puntos;
-    const ts = crudas[i].filter((t) => !quitadas.has(String(t.did)));
+  const deCliente = new Map(tanda.map((cli, i) => [cli, crudas[i]]));
+  for (const lugar of deEstePaso) {
+    const ps = lugar.puntos;
+    const ts = juntarClientes(lugar.clientes.map((cli) => ({ cliente: cli.cliente.trim(), tandas: deCliente.get(cli) })))
+      .filter((t) => !quitadas.has(String(t.did)));
     if (!ts.length) continue;
     const ids = ps.map((p) => p.id);
     const { results: colectas } = await db.prepare(
@@ -185,7 +220,7 @@ async function pasoClientes(db, ld, fecha, desde, armarFila) {
       else {
         // No estaba en la lista del día: se agrega ya completa (un solo paso, no quedan filas a medias)
         const punto = ps.find((p) => p.activo) || ps[0];
-        const fila = { ...(await armarFila(punto)), retiro: t.retiro, ultimo_paq: t.ultimo || '', paquetes: t.paquetes, estado: 'retirada', auto: 1, ld_did: t.did };
+        const fila = { ...(await armarFila(punto)), retiro: t.retiro, ultimo_paq: t.ultimo || '', paquetes: t.paquetes, ld_detalle: t.detalle || '', estado: 'retirada', auto: 1, ld_did: t.did };
         const r = await db.prepare(`INSERT INTO col_colectas (${Object.keys(fila).join(', ')}) VALUES (${Object.keys(fila).map(() => '?').join(', ')})`)
           .bind(...Object.values(fila)).run();
         ops.push(registrar(db, r.meta.last_row_id, 'agregada', null, 'desde Lightdata', ahora));
@@ -193,7 +228,7 @@ async function pasoClientes(db, ld, fecha, desde, armarFila) {
         continue;
       }
       const c = mejor, auto = Number(c.auto) === 1;
-      const cambios = { ld_did: t.did, ultimo_paq: t.ultimo || '' };
+      const cambios = { ld_did: t.did, ultimo_paq: t.ultimo || '', ld_detalle: t.detalle || '' };
       if (auto || !c.retiro) cambios.retiro = t.retiro;
       if (auto || c.paquetes == null) cambios.paquetes = t.paquetes;
       if (c.estado === 'pendiente' || c.estado === 'no') { cambios.estado = 'retirada'; cambios.motivo = ''; }
@@ -204,7 +239,7 @@ async function pasoClientes(db, ld, fecha, desde, armarFila) {
     if (ops.length) await db.batch(ops);
   }
   const siguiente = desde + POR_PASO;
-  return { sinVincular, actualizadas, nuevas, clientes: vinculados.length, listoClientes: siguiente >= vinculados.length, siguiente };
+  return { sinVincular, actualizadas, nuevas, clientes: vinculados.length, listoClientes: siguiente >= lugares.length, siguiente };
 }
 
 // Paso "externas": lo que se llevó a JM (de todos los clientes) se junta por

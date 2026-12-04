@@ -309,6 +309,25 @@ describe('colectas: completar desde Lightdata', () => {
     expect(c).toMatchObject({ retiro: '09:30', paquetes: 40, llegada: '10:20', estado: 'hecha' });
   });
 
+  it('un lugar con varios clientes de Lightdata (Working): una colecta con los paquetes sumados y el detalle', async () => {
+    const { colectas } = await conColectas();
+    const { dia, moto } = await cargarBase(colectas);
+    const w = (await colectas({ action: 'col_punto', cliente: 'Working Depot', direccion: 'Marcelo T de Alvear 2509', horario: '11:00',
+      dias: letraDe(dia), chofer_id: moto, lightdata_nombre: 'Tienda Uno ,  Tienda Dos' })).id;
+    expect((await colectas({ action: 'col_datos' })).puntos.find((p) => p.id === w).lightdata_nombre).toBe('Tienda Uno, Tienda Dos');
+    await colectas({ action: 'col_dia', fecha: dia });
+    const ld = lightdataFalso(dia, {
+      clientes: [{ idCliente: 21, cliente: 'Tienda Uno', paquetes: 3 }, { idCliente: 22, cliente: 'TIENDA DOS', paquetes: 2 }],
+      paquetes: { 21: [[301, '11:05'], [302, '11:07'], [303, '11:09']], 22: [[401, '11:12'], [402, '11:14']] },
+      historial: { 301: [[0, '11:05', 'Carlos Rodriguez']], 401: [[0, '11:12', 'Carlos Rodriguez']] },
+    });
+    const r = await traerTodo(db, ld, dia);
+    expect(r.ok).toBe(true);
+    const de = (await colectas({ action: 'col_dia', fecha: dia })).colectas.filter((c) => c.punto_id === w);
+    expect(de).toHaveLength(1);
+    expect(de[0]).toMatchObject({ retiro: '11:05', ultimo_paq: '11:14', paquetes: 5, ld_detalle: 'Tienda Uno 3 · TIENDA DOS 2', estado: 'retirada' });
+  });
+
   it('una colecta de Lightdata mal vinculada se quita aunque esté retirada, y no vuelve', async () => {
     const { colectas } = await conColectas();
     const { dia } = await cargarBase(colectas);

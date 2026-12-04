@@ -1365,3 +1365,4 @@ body {
 .chf-conf.rechazada { color: var(--danger); }
 .chf-conf.confirmada { color: var(--success-text); }
 .chf-ruta-btn { display: block; text-align: center; margin: 0 0 12px; }
+.col-detalle { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }

@@ -110,6 +110,7 @@ function chfTarjeta(c, n) {
         <div>${esc(c.direccion)}${c.localidad ? ' · ' + esc(c.localidad) : ''}</div>
         <div class="chf-meta">${c.corte ? 'Corte ' + esc(c.corte) : 'Sin corte'}${c.llegada_prog ? ' · en el depósito ' + esc(c.llegada_prog) : ''}${c.paquetes != null ? ' · ' + c.paquetes + ' paquetes' : ''}</div>
         ${c.obs ? `<div class="chf-obs">📝 ${esc(c.obs)}</div>` : ''}
+        ${c.ld_detalle && c.ld_detalle.includes(' · ') ? `<div class="chf-meta">📦 ${esc(c.ld_detalle)}</div>` : ''}
         ${c.problema ? `<div class="chf-problema">⚠ Avisaste: ${esc(c.problema)}</div>` : ''}
         ${conf}
       </div>

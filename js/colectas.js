@@ -197,7 +197,8 @@ async function colVincularLd(nombreLd, sel) {
   if (cliente === '+') { sel.value = ''; return colAltaDesdeLd(nombreLd); }
   sel.disabled = true;
   for (const p of colPuntos.filter(x => x.cliente === cliente)) {
-    const res = await api(Object.assign({}, p, { action: 'col_punto', lightdata_nombre: nombreLd }));
+    const nombres = [...colNombresLd(p).filter(n => normalizar(n) !== normalizar(nombreLd)), nombreLd];
+    const res = await api(Object.assign({}, p, { action: 'col_punto', lightdata_nombre: nombres.join(', ') }));
     if (!res.ok) { sel.disabled = false; return toast('Error: ' + (res.error || 'No se pudo guardar')); }
   }
   toast(`✓ "${nombreLd}" quedó vinculado a ${cliente}`);
@@ -205,13 +206,16 @@ async function colVincularLd(nombreLd, sel) {
   colTraerLightdata();
 }
 // Saca el nombre de Lightdata de un cliente (si se vinculó con el que no era)
-async function colDesvincularLd(id, btn) {
+// Nombres de Lightdata de un cliente de colecta (varios, separados por coma)
+const colNombresLd = p => String(p.lightdata_nombre || '').split(',').map(n => n.trim()).filter(Boolean);
+
+async function colDesvincularLd(id, nombre, btn) {
   const p = colPuntos.find(x => x.id === id);
-  if (!confirm(`¿Desvincular "${p.lightdata_nombre}" de ${p.cliente}?\n\nLightdata deja de cargarle colectas. Las que ya se cargaron mal, quitalas desde el día (⋯ → Quitar del día).`)) return;
+  if (!confirm(`¿Desvincular "${nombre}" de ${p.cliente}?\n\nLightdata deja de cargarle esos paquetes. Las colectas que ya se cargaron mal, quitalas desde el día (⋯ → Quitar del día).`)) return;
   btn.disabled = true;
-  const res = await api(Object.assign({}, p, { action: 'col_punto', lightdata_nombre: '' }));
+  const res = await api(Object.assign({}, p, { action: 'col_punto', lightdata_nombre: colNombresLd(p).filter(n => n !== nombre).join(', ') }));
   if (!res.ok) { btn.disabled = false; return toast('Error: ' + (res.error || 'No se pudo guardar')); }
-  toast(`✓ "${p.lightdata_nombre}" ya no está vinculado a ${p.cliente}`);
+  toast(`✓ "${nombre}" ya no está vinculado a ${p.cliente}`);
   await colCargarDatos();
 }
 function colAltaDesdeLd(nombre) {
@@ -306,6 +310,7 @@ function colFilaHtml(c) {
     <div class="col-cli">
       <div><b>${esc(c.cliente)}</b> ${veh}</div>
       <div class="col-dir">${esc(c.direccion)}${c.localidad ? ' · ' + esc(c.localidad) : ''}</div>
+      ${c.ld_detalle ? `<div class="col-detalle">📦 ${esc(c.ld_detalle)}</div>` : ''}
       ${c.problema ? `<div class="col-problema">⚠ El chofer avisó: ${esc(c.problema)}</div>` : ''}
       ${c.confirmacion === 'rechazada' ? `<div class="col-problema">✗ Rechazada${String(c.conf_por || '').startsWith('chofer:') ? ' por el chofer' : ''}: ${esc(c.conf_motivo)}</div>` : ''}
       <div class="col-meta">${c.km != null ? esc(c.km) + ' km · ' : ''}${c.costo ? colPlata(c.costo) : 'sin costo'}${c.obs ? ' · ' + esc(c.obs) : ''}${c.visto_en ? ` · <span class="col-visto" title="El chofer la vio en su celular">👁 ${new Date(c.visto_en).toLocaleTimeString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', hour: '2-digit', minute: '2-digit', hour12: false })}</span>` : ''}${Number(c.auto) === 1 ? ' · <span class="col-auto" title="Retiró, paquetes y llegada vienen de Lightdata">⚡ Lightdata</span>' : ''}${c.ld_chofer && c.ld_chofer !== c.chofer ? ` · <span class="col-auto" title="Según Lightdata">retiró ${esc(c.ld_chofer)}</span>` : ''}</div>
@@ -465,7 +470,7 @@ function colPintarPuntos() {
       const ch = colChofer(p.chofer_id);
       return `<tr class="${p.activo ? '' : 'col-baja'}">
         <td><b>${esc(p.cliente)}</b>${p.activo ? '' : ' <span class="etiqueta">baja</span>'}
-          ${p.lightdata_nombre ? `<small class="col-ld-vinculo">⚡ Lightdata: ${esc(p.lightdata_nombre)} <button class="col-ld-quitar" onclick="colDesvincularLd(${p.id}, this)" title="Desvincular de Lightdata" aria-label="Desvincular de Lightdata">✕</button></small>` : ''}</td>
+          ${colNombresLd(p).map(n => `<small class="col-ld-vinculo">⚡ Lightdata: ${esc(n)} <button class="col-ld-quitar" onclick="colDesvincularLd(${p.id}, ${jsArg(n)}, this)" title="Desvincular de Lightdata" aria-label="Desvincular de Lightdata">✕</button></small>`).join('')}</td>
         <td>${esc(p.direccion)}<small>${esc(p.localidad)}</small></td>
         <td class="col-ocultar">${p.km ?? '—'}</td>
         <td class="col-ocultar">${esc(p.horario || '—')}${p.llegada ? ' → ' + esc(p.llegada) : ''}${p.corte ? `<small>corte ${esc(p.corte)}</small>` : ''}</td>
@@ -508,7 +513,7 @@ function colEditarPunto(id) {
       <div class="field"><label>Costo de la colecta <span class="field-hint">(si el chofer la cobra)</span></label>
         <input type="number" step="500" min="0" id="cp-costo" value="${p.costo || 0}"><div class="field-hint" id="cp-costo-hint"></div></div>
       <div class="field"><label>&nbsp;</label><label class="check-fila"><input type="checkbox" id="cp-peaje"${p.peaje ? ' checked' : ''}> Tiene peaje</label></div>
-      <div class="field col-ancho"><label>Nombre en Lightdata <span class="field-hint">(solo si se llama distinto; así se completan solas sus colectas)</span></label><input type="text" id="cp-ld" maxlength="80" value="${esc(p.lightdata_nombre || '')}"></div>
+      <div class="field col-ancho"><label>Nombre en Lightdata <span class="field-hint">(si se llama distinto; si en este lugar retiramos de varios clientes, ponelos todos separados por coma)</span></label><input type="text" id="cp-ld" maxlength="400" value="${esc(p.lightdata_nombre || '')}"></div>
       <div class="field col-ancho"><label>Notas</label><input type="text" id="cp-notas" maxlength="300" value="${esc(p.notas)}" placeholder="Timbre, contacto, a quién pedir…"></div>
       ${id ? `<div class="field col-ancho"><label class="check-fila"><input type="checkbox" id="cp-activo"${p.activo ? ' checked' : ''}> Activo <span class="field-hint">(si lo destildás, deja de aparecer en los días nuevos)</span></label></div>` : ''}
     </div>

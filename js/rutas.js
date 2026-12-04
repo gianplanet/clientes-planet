@@ -246,7 +246,7 @@ async function rutaPintar() {
         const icono = c.estado === 'hecha' ? '✓ ' : c.estado === 'retirada' ? '🚚 ' : '';
         return `<div class="viaje-fila${c.estado === 'hecha' ? ' hecha' : ''}">
           <span class="viaje-hora"><span class="viaje-n">${j + 1}</span>${esc(c.horario || '—')}</span>
-          <span class="viaje-cli"><b>${icono}${esc(c.cliente)}</b><small>${esc(c.localidad || c.direccion)}${p.tarde ? ` · <span class="ruta-tarde">llega ~${rutaHora(p.llega)}</span>` : ''}${rutaPos(c) ? '' : ` · <button class="btn-link" onclick="rutaUbicar(${c.punto_id}, this)">📍 Ubicar</button>`}</small></span>
+          <span class="viaje-cli"><b>${icono}${esc(c.cliente)}${c.ld_detalle && c.ld_detalle.includes(' · ') ? ` <small>(${c.ld_detalle.split(' · ').length} clientes)</small>` : ''}</b><small>${esc(c.localidad || c.direccion)}${p.tarde ? ` · <span class="ruta-tarde">llega ~${rutaHora(p.llega)}</span>` : ''}${rutaPos(c) ? '' : ` · <button class="btn-link" onclick="rutaUbicar(${c.punto_id}, this)">📍 Ubicar</button>`}</small></span>
           <span class="viaje-flechas">
             <button class="icon-btn" onclick="rutaSubir(${i}, ${j}, -1)" ${j ? '' : 'disabled'} title="Ir antes" aria-label="Ir antes">▲</button>
             <button class="icon-btn" onclick="rutaSubir(${i}, ${j}, 1)" ${j < viaje.length - 1 ? '' : 'disabled'} title="Ir después" aria-label="Ir después">▼</button>

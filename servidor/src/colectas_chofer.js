@@ -13,7 +13,7 @@ import { normalizar } from './colectas_lightdata.js';
 // Lo que ve el chofer de cada colecta (sin costos ni nada de otros)
 const CAMPOS_CHOFER = ['id', 'fecha', 'cliente', 'direccion', 'localidad', 'corte', 'horario', 'llegada_prog',
   'estado', 'motivo', 'retiro', 'llegada', 'paquetes', 'obs', 'problema', 'visto_en',
-  'confirmacion', 'conf_motivo', 'conf_por', 'orden', 'vuelta', 'lat', 'lng'];
+  'confirmacion', 'conf_motivo', 'conf_por', 'orden', 'vuelta', 'lat', 'lng', 'ld_detalle'];
 const paraChofer = (c) => Object.fromEntries(CAMPOS_CHOFER.map((k) => [k, c[k] ?? null]));
 const horaAR = (ms = Date.now()) => new Date(ms - 3 * 3600000).toISOString().slice(11, 16);
 

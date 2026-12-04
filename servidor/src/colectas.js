@@ -79,7 +79,7 @@ export async function guardarPunto(db, me, p) {
     chofer_id: idValido(p.chofer_id),
     costo: plata(p.costo),
     notas: texto(p.notas, 300),
-    lightdata_nombre: texto(p.lightdata_nombre, 80),
+    lightdata_nombre: texto(p.lightdata_nombre, 400).split(',').map((x) => x.trim()).filter(Boolean).join(', '),
     activo: p.activo === undefined || esVerdadero(p.activo) ? 1 : 0,
     actualizado_por: me.usuario,
     actualizado_en: Date.now(),
