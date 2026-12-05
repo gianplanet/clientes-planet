@@ -75,6 +75,13 @@ describe('Recorrido del día', () => {
     expect(conRuido.totales.colecta.km).toBeCloseTo(sinRuido.totales.colecta.km, 1);
   });
 
+  it('si el primer punto cae lejísimos (GPS recién prendido), no tira el resto del día', () => {
+    const pts = dia(a8(AYER));
+    pts.unshift({ cuando: pts[0].cuando - 5000, lat: 37.42, lng: -122.08, precision: 5 });   // California
+    const r = armarRecorrido(pts, COLECTAS, BASE);
+    expect(r.viajes.map((v) => v.tipo)).toEqual(['colecta', 'colecta', 'reparto']);
+  });
+
   it('chofer solo de colecta: termina en la base, sin reparto', () => {
     const pts = dia(a8(AYER));
     const corte = pts.findIndex((p, k) => k > 200 && metros(p, BASE) < 50 && metros(pts[k - 1], BASE) >= 150 && k > pts.length / 2);

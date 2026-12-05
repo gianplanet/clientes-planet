@@ -88,16 +88,25 @@ export async function recibirPuntos(db, me, p) {
 }
 
 // ── RECORRIDO DEL DÍA ──────────────────────────────────────
-// Puntos útiles: precisión aceptable y sin saltos imposibles
+// Puntos útiles: precisión aceptable y sin saltos imposibles.
+// Si el raro es el punto anterior (p. ej. el primero al prender el GPS cae en otro lado),
+// los que vienen después coinciden entre sí: con 3 seguidos así, se descarta el anterior.
+const imposible = (a, b) => {
+  const horas = (b.cuando - a.cuando) / 3600000;
+  return horas > 0 && metros(a, b) / 1000 / horas > VELOCIDAD_MAX;
+};
 function limpiar(puntos) {
   const salida = [];
+  let dudosos = [];
   for (const pt of puntos) {
     if (pt.precision != null && pt.precision > PRECISION_MAX) continue;
     const prev = salida[salida.length - 1];
-    if (prev) {
-      const horas = (pt.cuando - prev.cuando) / 3600000;
-      if (horas > 0 && metros(prev, pt) / 1000 / horas > VELOCIDAD_MAX) continue;
+    if (prev && imposible(prev, pt)) {
+      dudosos = dudosos.length && !imposible(dudosos[dudosos.length - 1], pt) ? [...dudosos, pt] : [pt];
+      if (dudosos.length >= 3) { salida.pop(); salida.push(...dudosos); dudosos = []; }
+      continue;
     }
+    dudosos = [];
     salida.push(pt);
   }
   return salida;
