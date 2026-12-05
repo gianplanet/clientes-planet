@@ -9,7 +9,7 @@
 
 import { ok, err } from './http.js';
 import { texto } from './util.js';
-import { jornada } from './torre.js';
+import { jornada, direccionCompleta } from './torre.js';
 
 const DIAS_PROMEDIO = 7;
 const VENCE_DIAS = 3;   // la tarjeta deja de verse a los 3 días
@@ -65,7 +65,7 @@ export function htmlReporte(r, logo) {
   else if (r.conDetalle && !r.incompletos.length) bien.push(['👏', '<b>Todos tus no entregados</b> con foto y observación completas.']);
   else if (r.completos) bien.push(['👏', `<b>${r.completos} de ${r.conDetalle} no entregados</b> con foto y observación completas.`]);
   if (r.ef != null && r.ef >= 95 && r.ne) bien.push(['🚀', `Efectividad de <b>${r.ef}%</b>.`]);
-  const faltan = r.incompletos.map((n) => `<div class="item falta"><span class="ico">⚠️</span><div><b>${esc(n.direccion)}${n.localidad ? ', ' + esc(n.localidad) : ''}</b><small>${esc(n.motivo.charAt(0).toUpperCase() + n.motivo.slice(1))}. Completalo desde la app así queda bien cargado.</small></div></div>`).join('');
+  const faltan = r.incompletos.map((n) => `<div class="item falta"><span class="ico">⚠️</span><div><b>${esc(direccionCompleta(n.direccion, n.localidad))}</b><small>${esc(n.motivo.charAt(0).toUpperCase() + n.motivo.slice(1))}. Completalo desde la app así queda bien cargado.</small></div></div>`).join('');
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=540"><title>Reporte de ${esc(r.nombre)}</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');

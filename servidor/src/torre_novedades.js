@@ -7,7 +7,7 @@
 
 import { ok, err } from './http.js';
 import { texto } from './util.js';
-import { jornada, fuenteLightdata } from './torre.js';
+import { jornada, fuenteLightdata, direccionCompleta } from './torre.js';
 
 export const TIPOS_NOVEDAD = ['Se le rompió el auto', 'Accidente / choque', 'Se retira antes', 'Le robaron', 'Problema con el celular o la app', 'Otro'];
 const EN_CAMINO = new Set(['2', '11', '12']);   // en camino, en camino 2da visita, en camino reprogramado
@@ -33,7 +33,7 @@ export function armarMensaje({ chofer, zona, tipo, detalle, enCamino, paquetes, 
   const L = [`🚨 *Novedad · ${hhmm(cuando)}*`, `Chofer: *${chofer}*${zona ? ` (${zona})` : ''}`, `${tipo}${detalle ? ' — ' + detalle : ''}`];
   if (enCamino) {
     L.push('', `📦 Le quedan *${enCamino}* paquetes en camino para reprogramar${paquetes && paquetes.length ? ':' : '.'}`);
-    (paquetes || []).slice(0, MAX_PAQUETES).forEach((p) => L.push(`• #${p.did} ${p.direccion}${p.localidad ? ', ' + p.localidad : ''}${p.cliente ? ' (' + p.cliente + ')' : ''}`));
+    (paquetes || []).slice(0, MAX_PAQUETES).forEach((p) => L.push(`• #${p.did} ${direccionCompleta(p.direccion, p.localidad)}${p.cliente ? ' (' + p.cliente + ')' : ''}`));
     if (paquetes && paquetes.length > MAX_PAQUETES) L.push(`… y ${paquetes.length - MAX_PAQUETES} más (ver en la Torre de control)`);
     if (!paquetes) L.push('(No se pudo traer la lista de Lightdata: mirala en la Torre de control.)');
   } else L.push('', 'No le quedan paquetes en camino.');

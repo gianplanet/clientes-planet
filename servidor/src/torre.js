@@ -65,6 +65,16 @@ export function norm(s) {
   return String(s == null ? '' : s).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 const limpio = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+
+// Lightdata a veces trae la localidad dentro de la dirección, y repetida ("Roma 1257, Marcos Paz,
+// Marcos Paz"): se sacan las partes repetidas y la localidad se agrega solo si no está.
+export function direccionCompleta(direccion, localidad) {
+  const partes = [];
+  for (const p of [...String(direccion || '').split(','), String(localidad || '')].map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean)) {
+    if (!partes.some((q) => norm(q) === norm(p))) partes.push(p);
+  }
+  return partes.join(', ');
+}
 const NO_SON = new Set(NO_SON_CHOFERES.map(norm));
 export const noEsChofer = (nombre) => NO_SON.has(norm(nombre));
 export const tipoDe = (nombre) => (/logistica|mensajeria|punto alas/.test(norm(nombre)) ? 'logistica' : 'chofer');

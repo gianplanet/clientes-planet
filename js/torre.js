@@ -93,6 +93,13 @@ function tcPasaFiltro(c) {
   return tcFiltro === 'todos' || (tcFiltro === 'calle' && c.camino > 0) || (tcFiltro === 'alerta' && ['Sin movimiento', 'Parado hace rato'].includes(e)) || (tcFiltro === 'bajo' && ef != null && ef < 85);
 }
 const tcNeDe = id => tcD.ne.filter(n => n.cid === id);
+// Lightdata a veces trae la localidad dentro de la dirección y repetida: se dejan las partes una sola vez
+function tcDireccion(dir, loc) {
+  const partes = [];
+  [...String(dir || '').split(','), String(loc || '')].map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean)
+    .forEach(p => { if (!partes.some(q => normalizar(q) === normalizar(p))) partes.push(p); });
+  return partes.join(', ');
+}
 const tcPrimerMov = c => c.primer ? tcHora(c.primer) : '—';
 
 // ── Alertas: se calculan con los datos; el servidor guarda quién la ve y cómo se resolvió ──
@@ -113,7 +120,7 @@ function tcAlertas() {
     titulo: `Novedad: ${n.chofer} — ${n.tipo}`, detalle: `${n.detalle ? n.detalle + ' · ' : ''}${n.en_camino} paquetes en camino · cargó ${tcNombreDe(n.cargo)} a las ${tcHora(n.cargado_en)}${n.aviso_estado === 'enviado' ? ' · ✓ avisado a reprogramadores' : n.aviso_estado === 'pendiente' ? ' · ⏳ aviso saliendo' : ''}` }));
   tcD.ne.filter(n => porId[n.cid] && (n.nuevo || n.cumple !== 'si')).forEach(n => L.push({ id: 'ne' + n.did, cid: n.cid, nivel: n.cumple === 'no' ? 'alta' : '', ne: n,
     titulo: `${n.estado}${n.cumple === 'no' ? ' (' + n.motivo + ')' : n.cumple === 'revisar' ? ' para revisar' : ''}: ${n.chofer}`,
-    detalle: `#${n.did} · ${n.direccion}${n.localidad ? ', ' + n.localidad : ''} · ${n.hora} · ${n.obs.length ? '“' + n.obs.join(' / ') + '”' : 'sin observación'}` }));
+    detalle: `#${n.did} · ${tcDireccion(n.direccion, n.localidad)} · ${n.hora} · ${n.obs.length ? '“' + n.obs.join(' / ') + '”' : 'sin observación'}` }));
   return L.map(a => ({ ...a, est: tcD.alertas[a.id] || null }));
 }
 const tcDeAlerta = a => !tcSoloMias || tcAsig(a.cid) === tcYo();
@@ -251,7 +258,7 @@ function tcTarjetaNE(n, conChofer) {
   const fotos = n.fotos.filter(f => /^https:\/\/files\.lightdata\.app\//.test(f));
   return `<div class="tc-ne">${conChofer ? `<div class="tc-ne-chofer" onclick='tcAbrir(${jsArg(n.cid)})'>${esc(n.chofer)}</div>` : ''}
     <div class="tc-ne-cab"><b>#${esc(n.did)}</b><span>${esc(n.estado)}</span><span class="tc-sub" style="margin-left:auto">${esc(n.hora)}</span></div>
-    <div class="tc-sub">${esc(n.direccion)}${n.localidad ? ', ' + esc(n.localidad) : ''}${n.cliente ? ' · ' + esc(n.cliente) : ''}</div>
+    <div class="tc-sub">${esc(tcDireccion(n.direccion, n.localidad))}${n.cliente ? ' · ' + esc(n.cliente) : ''}</div>
     <div class="tc-ne-obs">${n.obs.length ? n.obs.map(o => '“' + esc(o) + '”').join('<br>') : '<span style="color:var(--danger)">Sin observación del chofer</span>'}</div>
     <div class="tc-fotos">${fotos.length ? fotos.map(f => `<a href="${esc(f)}" target="_blank" rel="noopener"><img src="${esc(f)}" loading="lazy" alt="Foto del no entregado"></a>`).join('') : '<span style="color:var(--danger);font-size:13px">Sin foto</span>'}</div>
     <div class="tc-ne-pie">${tcChipNE(n)}${Number(n.lat) && Number(n.lon) ? `<a class="tc-sub" href="https://www.google.com/maps?q=${Number(n.lat)},${Number(n.lon)}" target="_blank" rel="noopener">📍 dónde marcó la visita</a>` : ''}

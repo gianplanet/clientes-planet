@@ -332,3 +332,14 @@ describe('torre: novedades', () => {
   });
 });
 
+describe('torre: direcciones', () => {
+  it('no repite la localidad cuando Lightdata ya la trae en la dirección', async () => {
+    const { direccionCompleta } = await import('../src/torre.js');
+    expect(direccionCompleta('Calle Constituyentes 911, Mariano Acosta', 'Mariano Acosta')).toBe('Calle Constituyentes 911, Mariano Acosta');
+    expect(direccionCompleta('Roma 1257 Casa con cerco verde , Marcos Paz, Marcos Paz', 'Marcos Paz')).toBe('Roma 1257 Casa con cerco verde, Marcos Paz');
+    expect(direccionCompleta('Mitre 100', 'Quilmes')).toBe('Mitre 100, Quilmes');
+    expect(direccionCompleta('Lavalle 5', '')).toBe('Lavalle 5');
+    expect(direccionCompleta('Av. Belgrano 10, CABA', 'caba')).toBe('Av. Belgrano 10, CABA');
+  });
+});
+
