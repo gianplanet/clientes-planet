@@ -103,6 +103,10 @@ function limpiar(puntos) {
   return salida;
 }
 
+// Hasta cuándo estuvo en un lugar: el celular no manda puntos mientras está quieto,
+// así que se fue cuando aparece el primer punto lejos (o el último, si no hay más)
+const seFue = (puntos, j) => (j + 1 < puntos.length ? puntos[j + 1].cuando : puntos[j].cuando);
+
 // Paradas: tramos de al menos PARADA_MIN_MS sin alejarse más de RADIO_PARADA del primer punto
 export function paradas(puntos) {
   const salida = [];
@@ -110,12 +114,12 @@ export function paradas(puntos) {
   while (i < puntos.length) {
     let j = i;
     while (j + 1 < puntos.length && metros(puntos[i], puntos[j + 1]) <= RADIO_PARADA) j++;
-    if (puntos[j].cuando - puntos[i].cuando >= PARADA_MIN_MS) {
+    if (seFue(puntos, j) - puntos[i].cuando >= PARADA_MIN_MS) {
       const grupo = puntos.slice(i, j + 1);
       salida.push({
         lat: grupo.reduce((s, x) => s + x.lat, 0) / grupo.length,
         lng: grupo.reduce((s, x) => s + x.lng, 0) / grupo.length,
-        desde: puntos[i].cuando, hasta: puntos[j].cuando, i, j,
+        desde: puntos[i].cuando, hasta: seFue(puntos, j), i, j,
       });
       i = j + 1;
     } else i++;
@@ -143,7 +147,7 @@ export function armarRecorrido(puntosCrudos, colectas, base) {
     if (!adentro[k]) { k++; continue; }
     let j = k;
     while (j + 1 < pts.length && adentro[j + 1]) j++;
-    if (pts[j].cuando - pts[k].cuando < BASE_MIN_MS) for (let x = k; x <= j; x++) adentro[x] = false;
+    if (seFue(pts, j) - pts[k].cuando < BASE_MIN_MS) for (let x = k; x <= j; x++) adentro[x] = false;
     k = j + 1;
   }
 

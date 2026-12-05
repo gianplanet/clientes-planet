@@ -56,6 +56,15 @@ describe('Recorrido del día', () => {
     expect(r.colectas_sin_visita).toEqual([]);
   });
 
+  it('quieto, el celular no manda puntos: igual cuenta la espera en el vendedor y en la base', () => {
+    // Se quitan los puntos repetidos en el mismo lugar (lo que hace el GPS con distancia mínima)
+    const ralo = dia(a8(AYER)).filter((p, k, todos) => k === 0 || p.lat !== todos[k - 1].lat || p.lng !== todos[k - 1].lng);
+    const r = armarRecorrido(ralo, COLECTAS, BASE);
+    expect(r.viajes.map((v) => v.tipo)).toEqual(['colecta', 'colecta', 'reparto']);
+    expect(r.viajes[0].paradas.map((p) => p.cliente)).toEqual(['Anika', 'NUME']);
+    expect(r.viajes[0].paradas[0].espera_min).toBeGreaterThanOrEqual(5);
+  });
+
   it('descarta saltos imposibles y puntos imprecisos', () => {
     const pts = dia(a8(AYER));
     const sinRuido = armarRecorrido(pts, COLECTAS, BASE);
