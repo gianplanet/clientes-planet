@@ -1439,6 +1439,11 @@ body {
 /* Día anterior: solo para mirar (no se toman choferes ni se atienden alertas) */
 .tc-pasado .tc-mini, .tc-pasado .tc-pasar, .tc-pasado .tc-resolver { display: none !important; }
 .tc-alerta.info { border-left-color: var(--info); }
+.tc-nov-grid { display: grid; grid-template-columns: 360px 1fr; gap: 16px; align-items: start; }
+.tc-nov-form { padding: 4px 14px 14px; }
+.tc-nov-form .field { margin-top: 10px; }
+.tc-wa { background: #e7f8ee; color: #14532d; border: 1px solid #bfe8cf; border-radius: var(--radius-sm); padding: 10px; white-space: pre-wrap; font-size: 13px; margin: 10px 0; }
+@media (max-width: 900px) { .tc-nov-grid { grid-template-columns: 1fr; } }
 .tc-rep-panel { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; margin: 6px 0 4px; }
 .tc-modal { position: fixed; inset: 0; background: var(--overlay); display: none; align-items: center; justify-content: center; z-index: 60; padding: 16px; }
 .tc-modal.on { display: flex; }

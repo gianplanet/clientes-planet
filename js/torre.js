@@ -17,6 +17,7 @@ let tcPanel = null;             // chofer abierto en el panel
 let tcResolviendo = null;       // alerta con el formulario de resolver abierto
 let tcAccion = null;
 let tcTimer = null, tcReloj = null, tcProxima = null, tcPrimera = true;
+let tcNovChofer = '';            // chofer elegido en el formulario de novedades
 let tcFecha = '';                // '' = hoy; si no, un día anterior (aaaa-mm-dd)
 let tcCerradoVisto = '';        // día cuyo cierre ya se mostró (para pasar solo una vez al Resumen)
 
@@ -108,6 +109,8 @@ function tcAlertas() {
     if (c.camino && c.bat != null && c.bat < 20) L.push({ id: 'bat' + c.id, cid: c.id, nivel: c.bat < 10 ? 'alta' : '',
       titulo: `Batería ${c.bat}%: ${c.nombre}`, detalle: c.bat === 0 ? '0% puede ser que el celular no esté informando.' : 'Se puede quedar sin celular en la ruta.' });
   });
+  tcD.novedades.forEach(n => L.push({ id: 'nov' + n.id, cid: n.cid, nivel: 'alta',
+    titulo: `Novedad: ${n.chofer} — ${n.tipo}`, detalle: `${n.detalle ? n.detalle + ' · ' : ''}${n.en_camino} paquetes en camino · cargó ${tcNombreDe(n.cargo)} a las ${tcHora(n.cargado_en)}${n.aviso_estado === 'enviado' ? ' · ✓ avisado a reprogramadores' : n.aviso_estado === 'pendiente' ? ' · ⏳ aviso saliendo' : ''}` }));
   tcD.ne.filter(n => porId[n.cid] && (n.nuevo || n.cumple !== 'si')).forEach(n => L.push({ id: 'ne' + n.did, cid: n.cid, nivel: n.cumple === 'no' ? 'alta' : '', ne: n,
     titulo: `${n.estado}${n.cumple === 'no' ? ' (' + n.motivo + ')' : n.cumple === 'revisar' ? ' para revisar' : ''}: ${n.chofer}`,
     detalle: `#${n.did} · ${n.direccion}${n.localidad ? ', ' + n.localidad : ''} · ${n.hora} · ${n.obs.length ? '“' + n.obs.join(' / ') + '”' : 'sin observación'}` }));
@@ -135,14 +138,16 @@ function tcPintar() {
     .map(k => `<div class="stat-card"><div class="stat-number" style="${k[2] ? 'color:' + k[2] : ''}">${k[0]}</div><div class="stat-label">${k[1]}</div></div>`).join('');
   const mias = abiertas.filter(a => tcAsig(a.cid) === tcYo()).length;
   $('sb-torre').textContent = mias; $('sb-torre').hidden = !mias;
-  const tabs = [['seg', 'Seguimiento'], ['ale', 'Alertas', act], ['ne', 'No entregados', tcD.ne.length], ['act', 'Actividad', tcD.eventos.length], ['res', 'Resumen del día']];
+  const tabs = [['seg', 'Seguimiento'], ['ale', 'Alertas', act], ['ne', 'No entregados', tcD.ne.length], ['nov', 'Novedades', tcD.novedades.length], ['act', 'Actividad', tcD.eventos.length], ['res', 'Resumen del día']];
   const dias = [...new Set([tcD.hoy, ...tcD.dias])];
   $('tc-tabs').innerHTML = tabs.map(x => `<button class="client-chip ${tcTab === x[0] ? 'active' : ''}" onclick="tcIrTab('${x[0]}')">${x[1]}${x[2] ? ` <span class="cnt">${x[2]}</span>` : ''}</button>`).join('') +
     `<select class="tc-dia" onchange="tcElegirDia(this.value)" aria-label="Día">${dias.map(f => `<option value="${f}" ${f === tcD.fecha ? 'selected' : ''}>${f === tcD.hoy ? 'Hoy' : esc(tcFechaLinda(f))}</option>`).join('')}</select>`;
   $('planet-torre').classList.toggle('tc-pasado', !tcEsHoy());
   tcPintarReloj();
   if (tcResolviendo !== null && tcTab === 'ale') return;   // no pisar lo que se está escribiendo
-  $('tc-cuerpo').innerHTML = { seg: tcVistaSeg, ale: () => tcVistaAle(al), ne: tcVistaNE, act: tcVistaAct, res: tcVistaResumen }[tcTab]();
+  if (tcTab === 'nov' && $('tc-nov-det') && ($('tc-nov-det').value || document.activeElement === $('tc-nov-det'))) return;
+  $('tc-cuerpo').innerHTML = { seg: tcVistaSeg, ale: () => tcVistaAle(al), ne: tcVistaNE, nov: tcVistaNov, act: tcVistaAct, res: tcVistaResumen }[tcTab]();
+  if (tcTab === 'nov') tcPreviaNov();
 }
 function tcIrTab(t) { tcTab = t; tcResolviendo = null; tcPintar(); }
 function tcElegirDia(f) { tcFecha = f === tcD.hoy ? '' : f; tcCerradoVisto = ''; tcPanel = null; tcCerrar(); tcCargar(); }
@@ -188,7 +193,7 @@ function tcFila(c) {
     <td class="tc-sub">${tcPrimerMov(c)}</td>
     <td>${c.camino ? (c.ultimo ? `hace ${m} min` : `<span class="tc-sub">sin cambios desde ${tcHora(tcD.desde)}</span>`) : '—'}</td>
     <td class="tc-bat" style="${c.bat != null && c.bat < 20 ? 'color:var(--danger)' : ''}">${c.bat == null ? '—' : c.bat + '%'}</td>
-    <td><span class="tc-chip ${cl}">${e}</span>${tcChipReporte(c.id)}</td>
+    <td><span class="tc-chip ${cl}">${e}</span>${tcChipNov(c.id)}${tcChipReporte(c.id)}</td>
     <td>${tcAsig(c.id) ? tcQuien(tcAsig(c.id)) : `<button class="tc-mini p" onclick='event.stopPropagation();tcAsignar(${jsArg([c.id])}, tcYo())'>Tomar</button>`}</td></tr>`;
 }
 
@@ -223,6 +228,8 @@ function tcAbrir(id, refrescar) {
       <span>Batería</span><span>${c.bat == null ? 'sin dato' : c.bat + '%'}</span>
       <span>Velocidad</span><span>${c.vel == null ? 'sin dato' : c.vel}</span>
       <span>Inicio / fin en la app</span><span class="tc-sub">${esc(c.inicio.slice(0, 5) || '—')} / ${esc(c.fin.slice(0, 5) || '—')} (de referencia, no se usa)</span></div>
+    ${tcNovDe(id).map(n => `<div class="alert-banner alert-danger" style="margin:12px 0 0"><strong>${esc(n.tipo)}</strong>${n.detalle ? ' — ' + esc(n.detalle) : ''} <span class="tc-sub">(${tcHora(n.cargado_en)})</span></div>`).join('')}
+    ${tcEsHoy() ? `<div style="margin:12px 0"><button class="tc-mini" onclick='tcIrNovedad(${jsArg(id)})'>🚨 Cargar novedad</button></div>` : ''}
     <div class="section-label">Reporte de fin de ruta</div>
     <div class="tc-rep-panel">${tcTextoReporte(id)}${tcEsHoy() && c.ent + c.ne > 0 ? `<button class="tc-mini p" onclick='tcVerReporte(${jsArg(id)})'>📤 Ver reporte</button>` : ''}</div>
     <div class="section-label">No entregados (${nes.length} de ${c.ne} con detalle)</div>
@@ -458,5 +465,55 @@ async function tcCancelarReporte(id) {
   if (!r.ok) return toast(r.error || 'No se pudo');
   toast('Envío cancelado');
   tcCerrarReporte();
+  tcCargar();
+}
+
+// ── Novedades (auto roto, accidente…) y aviso a reprogramadores ──
+const tcNovDe = id => tcD.novedades.filter(n => n.cid === id);
+function tcChipNov(id) {
+  const n = tcNovDe(id);
+  return n.length ? ` <span class="tc-chip tc-mal" title="${esc(n.map(x => x.tipo).join(', '))}">🚨 Novedad</span>` : '';
+}
+function tcIrNovedad(id) { tcNovChofer = id; tcCerrar(); tcIrTab('nov'); }
+function tcVistaNov() {
+  const ch = tcD.choferes.slice().sort((a, b) => (b.camino > 0) - (a.camino > 0) || a.nombre.localeCompare(b.nombre));
+  if (!tcNovChofer && ch.length) tcNovChofer = ch[0].id;
+  const lista = tcD.novedades.slice().reverse();
+  const estadoAviso = n => n.aviso_estado === 'enviado' ? `<span class="tc-chip tc-ok" title="${esc(n.aviso_detalle)}">✓ Avisado ${tcHora(n.aviso_en)}</span>`
+    : n.aviso_estado === 'pendiente' ? '<span class="tc-chip tc-info">⏳ Saliendo</span>'
+    : n.aviso_estado === 'error' ? `<span class="tc-chip tc-mal" title="${esc(n.aviso_detalle)}">No salió</span>` : '<span class="tc-sub">sin aviso</span>';
+  return `<div class="tc-nov-grid">
+    ${tcEsHoy() ? `<div class="tc-caja tc-nov-form"><div class="section-label" style="margin-top:8px">Cargar novedad</div>
+      <div class="field"><label>Chofer</label><select id="tc-nov-ch" onchange="tcNovChofer=this.value;tcPreviaNov()">${ch.map(c => `<option value="${esc(c.id)}" ${c.id === tcNovChofer ? 'selected' : ''}>${esc(c.nombre)}${c.zona ? ' — ' + esc(c.zona) : ''} (${c.camino} en camino)</option>`).join('')}</select></div>
+      <div class="field"><label>Qué pasó</label><select id="tc-nov-tipo" onchange="tcPreviaNov()">${tcD.tiposNovedad.map(t => `<option>${esc(t)}</option>`).join('')}</select></div>
+      <div class="field"><label>Detalle</label><textarea id="tc-nov-det" rows="3" maxlength="300" oninput="tcPreviaNov()" placeholder="Ej.: quedó en Av. Mitre y Lavalle, espera grúa"></textarea></div>
+      <label class="check-fila"><input type="checkbox" id="tc-nov-avisar" checked onchange="tcPreviaNov()"> Avisar al grupo de reprogramadores por WhatsApp</label>
+      <div class="tc-wa" id="tc-nov-previa"></div>
+      <button class="btn-primary" onclick="tcGuardarNov(this)">Guardar novedad</button></div>` : ''}
+    <div class="tc-caja"><div class="section-label" style="margin-top:8px">Novedades del día</div>
+      ${lista.length ? `<table class="tabla-admin"><tr><th>Hora</th><th>Chofer</th><th>Qué pasó</th><th>En camino</th><th>Cargó</th><th>Aviso</th></tr>
+        ${lista.map(n => `<tr><td>${tcHora(n.cargado_en)}</td><td><a href="#" onclick='tcAbrir(${jsArg(n.cid)});return false'>${esc(n.chofer)}</a></td><td>${esc(n.tipo)}${n.detalle ? `<div class="tc-sub">${esc(n.detalle)}</div>` : ''}</td>
+          <td>${n.en_camino}</td><td>${tcQuien(n.cargo)}</td><td>${estadoAviso(n)}</td></tr>`).join('')}</table>`
+        : '<div class="tc-vacio" style="padding:30px 10px">Todavía no se cargaron novedades.</div>'}
+      <p class="tc-nota">El aviso lo manda la PC de Planet por WhatsApp, con la lista de paquetes que le quedan en camino (se trae de Lightdata en el momento de guardar).</p></div></div>`;
+}
+function tcPreviaNov() {
+  const p = $('tc-nov-previa');
+  if (!p) return;
+  const c = tcD.choferes.find(x => x.id === $('tc-nov-ch').value);
+  if (!c || !$('tc-nov-avisar').checked) { p.textContent = 'Sin aviso: queda anotada en la torre.'; return; }
+  const det = $('tc-nov-det').value.trim();
+  p.textContent = `🚨 Novedad · ${new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}\nChofer: ${c.nombre}${c.zona ? ' (' + c.zona + ')' : ''}\n${$('tc-nov-tipo').value}${det ? ' — ' + det : ''}\n\n` +
+    (c.camino ? `📦 Le quedan ${c.camino} paquetes en camino para reprogramar:\n• (la lista con las direcciones se agrega al guardar)` : 'No le quedan paquetes en camino.') + `\n\nCargó: ${sesion.nombre}`;
+}
+async function tcGuardarNov(btn) {
+  const tipo = $('tc-nov-tipo').value, detalle = $('tc-nov-det').value.trim();
+  if (tipo === 'Otro' && !detalle) return toast('Contá qué pasó en el detalle');
+  const listo = ocupado(btn, 'Guardando...');
+  const r = await api({ action: 'torre_novedad', cid: $('tc-nov-ch').value, tipo, detalle, avisar: $('tc-nov-avisar').checked });
+  listo();
+  if (!r.ok) return toast(r.error || 'No se pudo guardar');
+  toast('✓ Novedad guardada', { desc: r.mensaje ? 'El aviso sale por WhatsApp en unos minutos.' : 'Quedó anotada en la torre.' });
+  $('tc-nov-det').value = '';
   tcCargar();
 }

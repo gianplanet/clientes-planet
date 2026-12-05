@@ -20,6 +20,7 @@
 import { ok, err } from './http.js';
 import { texto } from './util.js';
 import { cookieLightdata } from './lightdata.js';
+import { TIPOS_NOVEDAD } from './torre_novedades.js';
 
 const BASE = 'https://planet.lightdata.com.ar';
 const EMPRESA = 12;
@@ -358,7 +359,7 @@ export async function datosTorre(db, me, p) {
   const hoy = jornada(ahora);
   const fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(p.fecha || '')) ? String(p.fecha) : hoy;
   const yo = String(me.usuario).toLowerCase();
-  const [dia, ev, ne, asig, ale, , dias, reps] = await db.batch([
+  const [dia, ev, ne, asig, ale, , dias, reps, novs] = await db.batch([
     db.prepare('SELECT * FROM torre_dia WHERE fecha = ?').bind(fecha),
     db.prepare('SELECT * FROM (SELECT cuando, cid, nombre, tipo, texto, id FROM torre_eventos WHERE fecha = ? ORDER BY id DESC LIMIT ?) ORDER BY id').bind(fecha, MAX_EVENTOS),
     db.prepare('SELECT * FROM torre_ne WHERE fecha = ? ORDER BY hora DESC').bind(fecha),
@@ -367,6 +368,7 @@ export async function datosTorre(db, me, p) {
     db.prepare('INSERT INTO torre_vistos (usuario, cuando) VALUES (?, ?) ON CONFLICT(usuario) DO UPDATE SET cuando = excluded.cuando').bind(yo, ahora),
     db.prepare('SELECT fecha FROM torre_dia WHERE ultima > 0 ORDER BY fecha DESC LIMIT 60'),
     db.prepare('SELECT cid, estado, pedido_por, pedido_en, enviado_en, detalle FROM torre_reportes WHERE fecha = ?').bind(fecha),
+    db.prepare('SELECT id, cid, chofer, tipo, detalle, en_camino, cargo, cargado_en, aviso_estado, aviso_en, aviso_detalle FROM torre_novedades WHERE fecha = ? ORDER BY id').bind(fecha),
   ]);
   const d = dia.results[0] || null;
   const zonas = json(d && d.zonas, {});
@@ -386,6 +388,8 @@ export async function datosTorre(db, me, p) {
     asignaciones: fecha === hoy ? Object.fromEntries(asig.results.map((a) => [a.cid, a.usuario])) : json(d && d.asignaciones, {}),
     alertas: Object.fromEntries(ale.results.map((a) => [a.alerta, a])),
     reportes: Object.fromEntries(reps.results.map((r) => [r.cid, r])),
+    novedades: novs.results,
+    tiposNovedad: TIPOS_NOVEDAD,
     equipo: await equipoTorre(db),
     acciones: ACCIONES_ALERTA,
   });

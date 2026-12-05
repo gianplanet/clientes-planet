@@ -297,3 +297,38 @@ async function llamarRuta(ruta) {
   return worker.fetch(new Request('https://portal.test' + ruta), env);
 }
 
+describe('torre: novedades', () => {
+  it('se cargan, quedan en la cola para avisar y la PC las marca enviadas', async () => {
+    const choferes = { 7: { nombre: 'Diego Paz', tipo: 'chofer', asig: 40, ent: 20, ne: 1, camino: 19, ultimo: Date.now(), primer: Date.now() } };
+    await db.prepare('INSERT INTO torre_dia (fecha, choferes, zonas, ultima, intento) VALUES (?, ?, ?, ?, ?)')
+      .bind(jornada(Date.now()), JSON.stringify(choferes), JSON.stringify({ 7: { zona: 'SUR 3', region: 'SUR' } }), Date.now(), Date.now()).run();
+    const lu = await entrarConTorre();
+    expect(await lu({ action: 'torre_novedad', cid: '7', tipo: 'Cualquiera' })).toMatchObject({ ok: false, error: 'Elegí qué pasó' });
+    expect(await lu({ action: 'torre_novedad', cid: '7', tipo: 'Otro' })).toMatchObject({ ok: false });
+    // Sin aviso: se guarda, pero no va a la cola
+    expect((await lu({ action: 'torre_novedad', cid: '7', tipo: 'Se retira antes', avisar: false })).ok).toBe(true);
+    expect((await lu({ action: 'torre_novedades_cola' })).pendientes).toHaveLength(0);
+    // Con aviso: el mensaje dice el chofer, la zona, qué pasó y cuántos le quedan (acá Lightdata no contesta: va sin la lista)
+    const r = await lu({ action: 'torre_novedad', cid: '7', tipo: 'Se le rompió el auto', detalle: 'espera grúa en Mitre y Lavalle', avisar: true });
+    expect(r.ok).toBe(true);
+    expect(r.mensaje).toContain('Diego Paz');
+    expect(r.mensaje).toContain('SUR 3');
+    expect(r.mensaje).toContain('Se le rompió el auto — espera grúa en Mitre y Lavalle');
+    expect(r.mensaje).toContain('*19* paquetes en camino');
+    expect(r.mensaje).toContain('Cargó: Zoe');
+    const cola = await lu({ action: 'torre_novedades_cola' });
+    expect(cola.pendientes).toHaveLength(1);
+    expect((await lu({ action: 'torre_novedad_marcar', id: cola.pendientes[0].id, estado: 'enviado' })).ok).toBe(true);
+    const d = await lu({ action: 'torre_datos' });
+    expect(d.novedades.map((n) => [n.tipo, n.aviso_estado])).toEqual([['Se retira antes', ''], ['Se le rompió el auto', 'enviado']]);
+  });
+
+  it('el mensaje lista los paquetes en camino con su dirección', async () => {
+    const { armarMensaje } = await import('../src/torre_novedades.js');
+    const m = armarMensaje({ chofer: 'Diego Paz', zona: '', tipo: 'Accidente / choque', detalle: '', enCamino: 2, cargo: 'Gian', cuando: Date.now(),
+      paquetes: [{ did: '111', direccion: 'Mitre 100', localidad: 'Quilmes', cliente: 'NUME' }, { did: '112', direccion: 'Lavalle 5', localidad: '', cliente: '' }] });
+    expect(m).toContain('• #111 Mitre 100, Quilmes (NUME)');
+    expect(m).toContain('• #112 Lavalle 5');
+  });
+});
+
