@@ -64,6 +64,7 @@ function chfPintar() {
   $('chf-lista').innerHTML = (lista.length ? chfBotonRuta() : '') + lista.map((c, i) => chfTarjeta(c, conRuta ? i + 1 : 0)
       + (conRuta && Number(c.vuelta) && i < lista.length - 1 ? '<div class="chf-vuelta">🏠 Volvé al depósito a descargar</div>' : '')).join('')
     || '<div class="empty-state"><p>Cuando la oficina te asigne una colecta, aparece acá y te llega un aviso.</p></div>';
+  if (typeof APP_NATIVA !== 'undefined' && APP_NATIVA) appMiDia();
 }
 
 // Google Maps con las próximas paradas pendientes hasta la siguiente vuelta, y el depósito al final
@@ -118,6 +119,7 @@ function chfTarjeta(c, n) {
     <div class="chf-pie">${estado}</div>
     <div class="chf-acciones">
       <a class="chf-boton mapa" href="https://www.google.com/maps/dir/?api=1&destination=${destino}" target="_blank" rel="noopener">📍 Cómo llegar</a>
+      <a class="chf-boton mapa" href="${c.lat != null && c.lng != null ? `https://waze.com/ul?ll=${c.lat},${c.lng}&navigate=yes` : `https://waze.com/ul?q=${destino}&navigate=yes`}" target="_blank" rel="noopener">🚗 Waze</a>
       ${botones}
       ${c.estado !== 'hecha' ? `<button class="btn-chico" onclick="chfProblema(${c.id})">Avisar problema</button>` : ''}
     </div>
@@ -191,6 +193,8 @@ async function chfMandarProblema(id, btn) {
 // ── UBICACIÓN ──
 // Solo mientras la página está abierta (el navegador no deja otra cosa).
 function chfArrancarUbicacion() {
+  // Adentro de la app de Android, el GPS lo lleva js/app-chofer.js (también con la pantalla apagada)
+  if (typeof APP_NATIVA !== 'undefined' && APP_NATIVA) { appGpsArrancar(); chfPintarUbic(); return; }
   if (!('geolocation' in navigator)) { chfUbicEstado = 'no'; chfPintarUbic(); return; }
   if (chfGeo !== null) return;
   chfGeo = navigator.geolocation.watchPosition(
@@ -219,6 +223,12 @@ async function chfMandarUbicacion(forzar) {
 function chfPintarUbic() {
   const el = $('chf-ubic');
   if (!el) return;
+  if (typeof APP_NATIVA !== 'undefined' && APP_NATIVA) {
+    const e = appEstadoUbic();
+    el.innerHTML = e.html;
+    el.className = 'chf-ubic ' + e.clase;
+    return;
+  }
   if (chfUbicEstado === 'ok') el.innerHTML = `<span class="chf-punto"></span> Compartiendo tu ubicación con la oficina${chfUltimaUbic ? ' · ' + new Date(chfUltimaUbic.cuando).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false }) : ''}`;
   else if (chfUbicEstado === 'denegada') el.innerHTML = '⚠ No diste permiso de ubicación. Activalo en el navegador (candado al lado de la dirección) para que la oficina sepa dónde estás.';
   else if (chfUbicEstado === 'no') el.innerHTML = '⚠ No se pudo leer la ubicación de este celular.';

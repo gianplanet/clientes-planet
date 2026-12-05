@@ -433,6 +433,8 @@
           <div class="chf-ubic" id="chf-ubic">Buscando tu ubicación…</div>
           <button class="chf-boton avisos" id="chf-avisos" hidden onclick="abrirAvisos()">🔔 Activá los avisos para enterarte cuando te asignan una colecta</button>
           <div id="chf-lista"></div>
+          <!-- Solo en la app de Android: km y tiempos del día (js/app-chofer.js) -->
+          <div class="chf-midia-caja"><h3>Cómo te fue hoy</h3><div id="chf-midia"></div></div>
         </div>
 
         <!-- Planet sub: Métricas -->
@@ -589,7 +591,7 @@
 
 <!-- El orden importa: cada archivo usa lo de los anteriores -->
 <script src="js/base.js?v=13"></script>
-<script src="js/api.js?v=18"></script>
+<script src="js/api.js?v=19"></script>
 <script src="js/animaciones.js?v=13"></script>
 <script src="js/sesion.js?v=20"></script>
 <script src="js/imagenes.js?v=13"></script>
@@ -602,7 +604,8 @@
 <script src="js/rendiciones.js?v=3"></script>
 <script src="js/colectas.js?v=11"></script>
 <script src="js/torre.js?v=4"></script>
-<script src="js/chofer.js?v=4"></script>
+<script src="js/chofer.js?v=5"></script>
+<script src="js/app-chofer.js?v=1"></script>
 <script src="js/rutas.js?v=6"></script>
 <script src="js/notas.js?v=13"></script>
 <script src="js/guia.js?v=13"></script>
