@@ -17,6 +17,8 @@ let tcPanel = null;             // chofer abierto en el panel
 let tcResolviendo = null;       // alerta con el formulario de resolver abierto
 let tcAccion = null;
 let tcTimer = null, tcReloj = null, tcProxima = null, tcPrimera = true;
+let tcFecha = '';                // '' = hoy; si no, un día anterior (aaaa-mm-dd)
+let tcCerradoVisto = '';        // día cuyo cierre ya se mostró (para pasar solo una vez al Resumen)
 
 const TC_REFRESCO_MS = 30000;
 
@@ -36,11 +38,15 @@ function cargarTorre() {
 }
 
 async function tcCargar() {
-  const res = await api({ action: 'torre_datos' });
+  const res = await api(tcFecha ? { action: 'torre_datos', fecha: tcFecha } : { action: 'torre_datos' });
   if (!res.ok) { if (tcPrimera) $('tc-cuerpo').innerHTML = `<div class="tc-vacio">${esc(res.error || 'No se pudo cargar la torre.')}</div>`; return; }
+  // Hoy todavía no se leyó nada (antes de las 8): se muestra el resumen del último día
+  if (tcPrimera && !tcFecha && !res.ultima && res.dias.length) { tcPrimera = false; tcFecha = res.dias[0]; tcTab = 'res'; return tcCargar(); }
   tcPrimera = false;
   tcD = res;
   tcProxima = res.proxima;
+  // Cuando termina el reparto, la torre pasa sola al Resumen (una vez por día)
+  if (res.cerrado && tcCerradoVisto !== res.fecha) { tcCerradoVisto = res.fecha; tcTab = 'res'; }
   // Al entrar, si no sigo a nadie, se ven todos
   if (tcVer === 'mios' && !tcD.choferes.some(c => tcAsig(c.id) === tcYo())) tcVer = 'todos';
   tcPintar();
@@ -112,7 +118,10 @@ const tcAbierta = a => !(a.est && a.est.resuelta_por);
 function tcPintar() {
   if (!tcD) return;
   const al = tcAlertas(), abiertas = al.filter(tcAbierta), base = tcD.choferes.filter(tcEnVista);
-  $('tc-msg').innerHTML = tcD.mensaje ? `<div class="alert-banner alert-warning">${esc(tcD.mensaje)}</div>` : '';
+  const finDia = tcD.choferes.reduce((m, c) => Math.max(m, c.ultimo || 0), 0);
+  $('tc-msg').innerHTML = !tcEsHoy() ? `<div class="alert-banner alert-info">Estás viendo el ${esc(tcFechaLinda(tcD.fecha))}. <a href="#" onclick="tcElegirDia(tcD.hoy);return false">Volver a hoy</a></div>`
+    : tcD.cerrado ? `<div class="alert-banner alert-info">🏁 Terminó el reparto de hoy${finDia ? ' (último movimiento a las ' + tcHora(finDia) + ')' : ''}. Mirá el <a href="#" onclick="tcIrTab('res');return false">Resumen del día</a>.</div>`
+    : tcD.mensaje ? `<div class="alert-banner alert-warning">${esc(tcD.mensaje)}</div>` : '';
   const libres = tcD.choferes.filter(c => !tcAsig(c.id) && c.camino).length;
   $('tc-equipo').innerHTML = `<b style="color:var(--text)">Mirando la torre:</b>` + tcD.equipo.map(p => `
     <span class="tc-persona ${p.usuario === tcYo() ? 'yo' : ''}">${tcAv(p.usuario)} ${esc(p.nombre)}${p.usuario === tcYo() ? ' (vos)' : ''} · ${tcD.choferes.filter(c => tcAsig(c.id) === p.usuario).length}
@@ -124,16 +133,22 @@ function tcPintar() {
     .map(k => `<div class="stat-card"><div class="stat-number" style="${k[2] ? 'color:' + k[2] : ''}">${k[0]}</div><div class="stat-label">${k[1]}</div></div>`).join('');
   const mias = abiertas.filter(a => tcAsig(a.cid) === tcYo()).length;
   $('sb-torre').textContent = mias; $('sb-torre').hidden = !mias;
-  const tabs = [['seg', 'Seguimiento'], ['ale', 'Alertas', act], ['ne', 'No entregados', tcD.ne.length], ['act', 'Actividad', tcD.eventos.length]];
-  $('tc-tabs').innerHTML = tabs.map(x => `<button class="client-chip ${tcTab === x[0] ? 'active' : ''}" onclick="tcIrTab('${x[0]}')">${x[1]}${x[2] ? ` <span class="cnt">${x[2]}</span>` : ''}</button>`).join('');
+  const tabs = [['seg', 'Seguimiento'], ['ale', 'Alertas', act], ['ne', 'No entregados', tcD.ne.length], ['act', 'Actividad', tcD.eventos.length], ['res', 'Resumen del día']];
+  const dias = [...new Set([tcD.hoy, ...tcD.dias])];
+  $('tc-tabs').innerHTML = tabs.map(x => `<button class="client-chip ${tcTab === x[0] ? 'active' : ''}" onclick="tcIrTab('${x[0]}')">${x[1]}${x[2] ? ` <span class="cnt">${x[2]}</span>` : ''}</button>`).join('') +
+    `<select class="tc-dia" onchange="tcElegirDia(this.value)" aria-label="Día">${dias.map(f => `<option value="${f}" ${f === tcD.fecha ? 'selected' : ''}>${f === tcD.hoy ? 'Hoy' : esc(tcFechaLinda(f))}</option>`).join('')}</select>`;
+  $('planet-torre').classList.toggle('tc-pasado', !tcEsHoy());
   tcPintarReloj();
   if (tcResolviendo !== null && tcTab === 'ale') return;   // no pisar lo que se está escribiendo
-  $('tc-cuerpo').innerHTML = { seg: tcVistaSeg, ale: () => tcVistaAle(al), ne: tcVistaNE, act: tcVistaAct }[tcTab]();
+  $('tc-cuerpo').innerHTML = { seg: tcVistaSeg, ale: () => tcVistaAle(al), ne: tcVistaNE, act: tcVistaAct, res: tcVistaResumen }[tcTab]();
 }
 function tcIrTab(t) { tcTab = t; tcResolviendo = null; tcPintar(); }
+function tcElegirDia(f) { tcFecha = f === tcD.hoy ? '' : f; tcCerradoVisto = ''; tcPanel = null; tcCerrar(); tcCargar(); }
+const tcEsHoy = () => !tcFecha || tcFecha === tcD.hoy;
+const tcFechaLinda = f => { const d = new Date(f + 'T12:00:00'); return d.toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' }); };
 function tcPintarReloj() {
   if (!tcD) return;
-  const p = tcProxima != null ? Math.round(tcProxima / 1000) : null;
+  const p = tcProxima != null && tcEsHoy() ? Math.round(tcProxima / 1000) : null;
   $('tc-act').textContent = (tcD.ultima ? `Lectura de Lightdata ${tcHora(tcD.ultima)} (${tcD.segundos}s)` : 'Sin lecturas todavía') +
     (p != null ? ` · próxima en ${Math.floor(p / 60)}:${String(p % 60).padStart(2, '0')}` : '');
 }
@@ -304,4 +319,80 @@ function tcVistaAct() {
   return `<div class="tc-ctrl"><select onchange="tcSoloMias=this.value==='1';tcPintar()"><option value="0" ${!tcSoloMias ? 'selected' : ''}>De todos</option><option value="1" ${tcSoloMias ? 'selected' : ''}>De mis choferes</option></select>
     <span class="tc-sub">${l.length} cambios${tcD.desde ? ' desde las ' + tcHora(tcD.desde) : ''}</span></div>
     <div class="tc-caja">${l.length ? l.map(e => `<div class="tc-ev tc-ev-click" onclick='tcAbrir(${jsArg(e.cid)})'><span class="h">${tcHora(e.cuando)}</span><span class="tc-dot" style="background:${tcColorEv(e.tipo)}"></span><b>${esc(e.nombre)}</b>&nbsp;${esc(e.texto)}</div>`).join('') : '<div class="tc-vacio">Todavía no hubo cambios.</div>'}</div>`;
+}
+
+// ── Resumen del día ──
+function tcResumenDatos() {
+  const ch = tcD.choferes.filter(c => c.asig > 0 || c.ent + c.ne > 0);
+  const salieron = ch.filter(c => c.ent + c.ne > 0);
+  const S = k => ch.reduce((t, c) => t + c[k], 0);
+  const ent = S('ent'), ne = S('ne'), ef = ent + ne ? Math.round(ent / (ent + ne) * 100) : 0;
+  const primer = salieron.reduce((m, c) => c.primer && (!m || c.primer < m) ? c.primer : m, 0);
+  const ultimo = ch.reduce((m, c) => Math.max(m, c.ultimo || 0), 0);
+  const incompletos = n => tcD.ne.filter(x => x.cid === n && x.cumple !== 'si').length;
+  const porZona = {};
+  ch.forEach(c => { const z = c.zona || 'Sin zona'; const o = porZona[z] || (porZona[z] = { zona: z, choferes: 0, ent: 0, ne: 0 }); o.choferes++; o.ent += c.ent; o.ne += c.ne; });
+  const zonas = Object.values(porZona).map(z => ({ ...z, ef: z.ent + z.ne ? Math.round(z.ent / (z.ent + z.ne) * 100) : null }))
+    .sort((a, b) => (a.zona === 'Sin zona') - (b.zona === 'Sin zona') || a.zona.localeCompare(b.zona, 'es', { numeric: true }));
+  const choferes = ch.map(c => ({ c, ef: tcEfect(c), inc: incompletos(c.id) })).sort((a, b) => (b.ef ?? -1) - (a.ef ?? -1) || b.c.ent - a.c.ent);
+  const ale = Object.values(tcD.alertas);
+  const resueltas = ale.filter(a => a.resuelta_por);
+  const conTiempo = resueltas.filter(a => a.tomada_en && a.resuelta_en);
+  const prom = conTiempo.length ? Math.round(conTiempo.reduce((t, a) => t + (a.resuelta_en - a.tomada_en), 0) / conTiempo.length / 60000) : null;
+  const acciones = {}; resueltas.forEach(a => { acciones[a.accion] = (acciones[a.accion] || 0) + 1; });
+  const equipo = tcD.equipo.map(p => ({ p, choferes: ch.filter(c => tcAsig(c.id) === p.usuario).length, resolvio: resueltas.filter(a => a.resuelta_por === p.usuario).length }))
+    .filter(x => x.choferes || x.resolvio);
+  return { ch, salieron, ent, ne, ef, primer, ultimo, zonas, choferes, ale, resueltas, prom, acciones, equipo,
+    conPaquetes: ch.filter(c => c.camino > 0), neIncompletos: tcD.ne.filter(x => x.cumple === 'no').length, neRevisar: tcD.ne.filter(x => x.cumple === 'revisar').length };
+}
+
+function tcVistaResumen() {
+  const r = tcResumenDatos();
+  if (!r.ch.length) return '<div class="tc-vacio">Todavía no hay datos de este día.</div>';
+  const enCurso = tcEsHoy() && !tcD.cerrado;
+  const stat = (v, t, color) => `<div class="stat-card"><div class="stat-number" style="${color ? 'color:' + color : ''}">${v}</div><div class="stat-label">${t}</div></div>`;
+  return `<div class="tc-res-cab"><div><h4>${enCurso ? 'Así viene el día' : 'Cómo fue el día'} · ${esc(tcFechaLinda(tcD.fecha))}</h4>
+      <div class="tc-sub">${r.salieron.length} choferes salieron${r.primer ? ' · primer movimiento ' + tcHora(r.primer) : ''}${r.ultimo ? ' · último ' + tcHora(r.ultimo) : ''}${enCurso ? ' · todavía hay reparto, los números siguen cambiando' : ''}</div></div>
+      <button class="btn-secondary" onclick="tcCopiarResumen()">📋 Copiar para WhatsApp</button></div>
+    <div class="stats-row">${stat(r.ent, 'Entregados', 'var(--success)')}${stat(r.ne, 'No entregados', 'var(--danger)')}${stat(r.ef + '%', 'Efectividad', tcColorEf(r.ef))}
+      ${stat(r.neIncompletos, 'NE sin foto u obs.', r.neIncompletos ? 'var(--danger)' : '')}${stat(r.conPaquetes.length, enCurso ? 'En la calle' : 'Quedaron con paquetes', r.conPaquetes.length && !enCurso ? 'var(--warning)' : '')}</div>
+    ${!enCurso && r.conPaquetes.length ? `<div class="alert-banner alert-warning">Terminaron con paquetes en camino: ${r.conPaquetes.map(c => `<b>${esc(c.nombre)}</b> (${c.camino})`).join(', ')}</div>` : ''}
+    <div class="section-label">Por zona</div>
+    <div class="tc-caja tabla-scroll"><table class="tabla-admin"><tr><th>Zona</th><th>Choferes</th><th>Entregados</th><th>No entregados</th><th>Efectividad</th></tr>
+      ${r.zonas.map(z => `<tr><td><b>${esc(z.zona)}</b></td><td>${z.choferes}</td><td>${z.ent}</td><td>${z.ne}</td><td><b style="color:${tcColorEf(z.ef)}">${z.ef == null ? '—' : z.ef + '%'}</b></td></tr>`).join('')}</table></div>
+    <div class="section-label">Por chofer <span class="tc-sub">(de mejor a peor efectividad)</span></div>
+    <div class="tc-caja tabla-scroll"><table class="tabla-admin tc-tabla"><tr><th>Chofer</th><th>Zona</th><th>Entregados</th><th>No entr.</th><th>Efectividad</th><th>NE incompletos</th><th>Lo siguió</th></tr>
+      ${r.choferes.map(({ c, ef, inc }) => `<tr class="tc-fila" onclick='tcAbrir(${jsArg(c.id)})'><td><b>${esc(c.nombre)}</b>${c.camino && !enCurso ? ` <span class="tc-chip tc-ojo">${c.camino} sin cerrar</span>` : ''}</td><td class="tc-sub">${esc(c.zona || '—')}</td>
+        <td>${c.ent}</td><td>${c.ne}</td><td><b style="color:${tcColorEf(ef)}">${ef == null ? '—' : ef + '%'}</b></td><td>${inc ? `<span class="tc-chip tc-mal">${inc}</span>` : '—'}</td>
+        <td>${tcAsig(c.id) ? tcQuien(tcAsig(c.id)) : '<span class="tc-sub">nadie</span>'}</td></tr>`).join('')}</table></div>
+    <div class="section-label">Alertas y equipo</div>
+    <div class="stats-row">${stat(r.ale.length, 'Alertas atendidas')}${stat(r.resueltas.length, 'Resueltas')}${stat(r.prom == null ? '—' : r.prom + ' min', 'Tiempo promedio')}
+      ${stat(r.resueltas.length ? Math.round((r.acciones['Falsa alarma'] || 0) / r.resueltas.length * 100) + '%' : '—', 'Falsas alarmas')}</div>
+    ${Object.keys(r.acciones).length ? `<div class="tc-sub" style="margin:-8px 0 12px">${Object.entries(r.acciones).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)}: <b>${v}</b>`).join(' · ')}</div>` : ''}
+    ${r.equipo.length ? `<div class="tc-equipo">${r.equipo.map(x => `<span class="tc-persona">${tcAv(x.p.usuario)} ${esc(x.p.nombre)} · ${x.choferes} choferes · ${x.resolvio} alertas resueltas</span>`).join('')}</div>` : ''}
+    <p class="tc-nota">Hecho con lo que vio la torre (lecturas de Lightdata cada 5 minutos). Los números finales del día salen del informe de flota.</p>`;
+}
+
+// Texto para pegar en WhatsApp (negritas con *)
+function tcTextoResumen() {
+  const r = tcResumenDatos(), enCurso = tcEsHoy() && !tcD.cerrado;
+  const L = [`🗼 *Torre de control · ${tcFechaLinda(tcD.fecha)}*${enCurso ? ' (parcial)' : ''}`, '',
+    `📦 *${r.ent}* entregados · *${r.ne}* no entregados · efectividad *${r.ef}%*`,
+    `🚚 ${r.salieron.length} choferes${r.primer ? ` · de ${tcHora(r.primer)}` : ''}${r.ultimo ? ` a ${tcHora(r.ultimo)}` : ''}`];
+  if (r.neIncompletos) L.push(`📸 ${r.neIncompletos} no entregados sin foto u observación`);
+  if (!enCurso && r.conPaquetes.length) L.push(`⚠️ Terminaron con paquetes: ${r.conPaquetes.map(c => `${c.nombre} (${c.camino})`).join(', ')}`);
+  L.push('', '*Por zona*');
+  r.zonas.forEach(z => L.push(`• ${z.zona}: ${z.ef == null ? '—' : z.ef + '%'} (${z.ent} ent. / ${z.ne} no ent.)`));
+  const mejores = r.choferes.filter(x => x.ef != null && x.c.ent + x.c.ne >= 10);
+  if (mejores.length >= 3) {
+    L.push('', '🏆 *Mejores*'); mejores.slice(0, 3).forEach(x => L.push(`• ${x.c.nombre}: ${x.ef}%`));
+    L.push('', '📉 *Para revisar*'); mejores.slice(-3).reverse().forEach(x => L.push(`• ${x.c.nombre}: ${x.ef}% (${x.c.ne} no ent.)`));
+  }
+  if (r.ale.length) L.push('', `🚨 Alertas atendidas: ${r.ale.length}, resueltas ${r.resueltas.length}${r.prom != null ? `, en ${r.prom} min promedio` : ''}`);
+  return L.join('\n');
+}
+async function tcCopiarResumen() {
+  const t = tcTextoResumen();
+  try { await navigator.clipboard.writeText(t); toast('✓ Resumen copiado', { desc: 'Pegalo en WhatsApp.' }); }
+  catch { prompt('Copiá el resumen:', t); }
 }

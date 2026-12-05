@@ -220,10 +220,13 @@ export async function leerTorre(db, fuente, ahora = Date.now(), { fichas = true 
   const vacias = enCalle ? 0 : (antes.vacias || 0) + 1;
   const cortado = !enCalle && huboReparto && vacias >= 2 ? 1 : 0;
 
+  // Quién sigue a cada chofer en este momento: queda guardado en el día para su resumen
+  const { results: asig } = await db.prepare('SELECT cid, usuario FROM torre_asignaciones').all();
+  const asignaciones = Object.fromEntries(asig.filter((a) => choferes[a.cid]).map((a) => [a.cid, a.usuario]));
   await db.batch([
-    db.prepare(`UPDATE torre_dia SET choferes = ?, nombres = ?, desde = ?, ultima = ?, segundos = ?, vacias = ?, cortado = ?, mensaje = ?
+    db.prepare(`UPDATE torre_dia SET choferes = ?, nombres = ?, asignaciones = ?, desde = ?, ultima = ?, segundos = ?, vacias = ?, cortado = ?, mensaje = ?
                 WHERE fecha = ?`)
-      .bind(JSON.stringify(choferes), JSON.stringify(nombres), antes.desde || ahora, ahora, segundos, vacias, cortado,
+      .bind(JSON.stringify(choferes), JSON.stringify(nombres), JSON.stringify(asignaciones), antes.desde || ahora, ahora, segundos, vacias, cortado,
         cortado ? 'No queda nadie en la calle: la torre dejó de leer por hoy.' : '', fecha),
     ...eventos.map(([cid, nombre, tipo, txt]) =>
       db.prepare('INSERT INTO torre_eventos (fecha, cuando, cid, nombre, tipo, texto) VALUES (?, ?, ?, ?, ?, ?)').bind(fecha, ahora, cid, nombre, tipo, txt)),
@@ -351,28 +354,34 @@ function estadoLector(dia, ahora) {
 
 export async function datosTorre(db, me, p) {
   const ahora = Date.now();
-  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(p.fecha || '')) ? String(p.fecha) : jornada(ahora);
+  const hoy = jornada(ahora);
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(p.fecha || '')) ? String(p.fecha) : hoy;
   const yo = String(me.usuario).toLowerCase();
-  const [dia, ev, ne, asig, ale] = await db.batch([
+  const [dia, ev, ne, asig, ale, , dias] = await db.batch([
     db.prepare('SELECT * FROM torre_dia WHERE fecha = ?').bind(fecha),
     db.prepare('SELECT * FROM (SELECT cuando, cid, nombre, tipo, texto, id FROM torre_eventos WHERE fecha = ? ORDER BY id DESC LIMIT ?) ORDER BY id').bind(fecha, MAX_EVENTOS),
     db.prepare('SELECT * FROM torre_ne WHERE fecha = ? ORDER BY hora DESC').bind(fecha),
     db.prepare('SELECT cid, usuario FROM torre_asignaciones'),
     db.prepare('SELECT * FROM torre_alertas WHERE fecha = ?').bind(fecha),
     db.prepare('INSERT INTO torre_vistos (usuario, cuando) VALUES (?, ?) ON CONFLICT(usuario) DO UPDATE SET cuando = excluded.cuando').bind(yo, ahora),
+    db.prepare('SELECT fecha FROM torre_dia WHERE ultima > 0 ORDER BY fecha DESC LIMIT 60'),
   ]);
   const d = dia.results[0] || null;
   const zonas = json(d && d.zonas, {});
   const choferes = Object.entries(json(d && d.choferes, {})).map(([id, c]) => ({ id, ...c, zona: (zonas[id] && zonas[id].zona) || '', region: (zonas[id] && zonas[id].region) || '' }));
   return ok({
-    fecha, ahora, yo,
+    fecha, hoy, ahora, yo,
+    dias: dias.results.map((x) => x.fecha),
+    // Día cerrado: ya no queda nadie en la calle, o es un día anterior
+    cerrado: !!(d && d.ultima && (d.cortado || fecha < hoy)),
     ultima: d ? d.ultima : 0, desde: d ? d.desde : 0, segundos: d ? d.segundos : 0,
     proxima: d && d.ultima && !d.cortado ? Math.max(0, d.ultima + 5 * 60000 - ahora) : null,
     mensaje: estadoLector(d, ahora),
     choferes,
     eventos: ev.results,
     ne: ne.results.map((x) => ({ ...x, obs: json(x.obs, []), fotos: json(x.fotos, []) })),
-    asignaciones: Object.fromEntries(asig.results.map((a) => [a.cid, a.usuario])),
+    // Hoy: las de ahora. Un día anterior: las que quedaron guardadas ese día.
+    asignaciones: fecha === hoy ? Object.fromEntries(asig.results.map((a) => [a.cid, a.usuario])) : json(d && d.asignaciones, {}),
     alertas: Object.fromEntries(ale.results.map((a) => [a.alerta, a])),
     equipo: await equipoTorre(db),
     acciones: ACCIONES_ALERTA,

@@ -1424,6 +1424,12 @@ body {
 .tc-grupo-fila { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tc-grupo-fila b { font-size: 14px; }
 .tc-siguen { display: inline-flex; gap: 3px; align-items: center; }
+.tc-dia { margin-left: auto; padding: 6px 10px; border: 1.5px solid var(--input-border); border-radius: 20px; background: var(--card); color: var(--text); font-family: var(--font); font-size: 13px; }
+.tc-res-cab { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.tc-res-cab h4 { margin: 0 0 4px; font-size: 16px; }
+.tc-res-cab .btn-secondary { margin-left: auto; width: auto; padding: 8px 14px; }
+/* Día anterior: solo para mirar (no se toman choferes ni se atienden alertas) */
+.tc-pasado .tc-mini, .tc-pasado .tc-pasar, .tc-pasado .tc-resolver { display: none !important; }
 .tc-ne-num { color: var(--danger); font-weight: 600; white-space: nowrap; }
 .tc-sub { font-size: 12px; color: var(--text-muted); }
 .tc-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--card-border); min-width: 110px; }

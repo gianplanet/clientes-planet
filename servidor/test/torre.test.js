@@ -237,3 +237,19 @@ async function entrarConTorre() {
   await db.prepare("UPDATE usuarios SET torre = 1 WHERE usuario = 'zoe.planet'").run();
   return entrar('zoe.planet');
 }
+
+describe('torre: resumen del día', () => {
+  it('guarda quién seguía a cada chofer ese día y marca el día como cerrado', async () => {
+    const f = falso({ choferes: { 1: ch(40, 38, 2, 0), 2: ch(30, 30, 0, 0) } });
+    const lu = await entrarConTorre();
+    await lu({ action: 'torre_asignar', cids: ['1'], usuario: 'zoe.planet' });
+    await leerTorre(db, f, MEDIODIA);
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);                           // segunda sin nadie en la calle: cierra
+    await lu({ action: 'torre_asignar', cids: ['1'], usuario: '' });        // al otro día ya no lo sigue
+    const d = await lu({ action: 'torre_datos', fecha: '2026-12-04' });
+    expect(d).toMatchObject({ fecha: '2026-12-04', cerrado: true, asignaciones: { 1: 'zoe.planet' } });
+    expect(d.dias).toContain('2026-12-04');
+    expect(d.choferes).toHaveLength(2);
+  });
+});
+
