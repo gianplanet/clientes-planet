@@ -30,6 +30,7 @@ import {
 import { traerDeLightdata } from './colectas_lightdata.js';
 import { lightdataColectas, ubicacionesLightdata } from './lightdata.js';
 import { datosTorre, asignarTorre, alertaTorre, actualizarTorre } from './torre.js';
+import { reporteTorre, colaReportes, marcarReporte } from './torre_reporte.js';
 import { miDia, marcar, guardarUbicacion, crearAcceso, quitarAcceso, accesosDeChoferes, avisarCambio, mapaChoferes } from './colectas_chofer.js';
 
 // Lo que se manda al cargar y en cada actualización: consultas + (para Planet)
@@ -171,6 +172,10 @@ const ACCIONES = {
   torre_alerta: { acceso: 'torre', fn: ({ db, me, p }) => alertaTorre(db, me, p) },
   // Lectura a pedido: respeta los 5 minutos entre lecturas (no le carga nada extra a Lightdata)
   torre_actualizar: { acceso: 'torre', fn: ({ env, ctx }) => actualizarTorre(env, ctx) },
+  // Reporte de fin de ruta: verlo, pedirlo o cancelarlo; la PC que manda lee la cola y lo marca
+  torre_reporte: { acceso: 'torre', fn: ({ db, env, me, p }) => reporteTorre(db, env, me, p) },
+  torre_reportes_cola: { acceso: 'torre', fn: ({ db }) => colaReportes(db) },
+  torre_reporte_marcar: { acceso: 'torre', fn: ({ db, p }) => marcarReporte(db, p) },
 
   metricas: { acceso: 'admin', fn: ({ db, p }) => metricas(db, p) },
   usuarios: { acceso: 'admin', fn: ({ db }) => listarUsuarios(db) },

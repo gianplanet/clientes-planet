@@ -253,3 +253,44 @@ describe('torre: resumen del día', () => {
   });
 });
 
+describe('torre: reporte de fin de ruta', () => {
+  it('se ve, se pide una vez, la PC lo toma de la cola y lo marca enviado', async () => {
+    // El día de hoy, cargado directo (el lector no lee de 3 a 8 y la prueba puede correr a cualquier hora)
+    const choferes = { 1: { nombre: 'Lucas Roa', tipo: 'chofer', asig: 40, ent: 37, ne: 3, camino: 0, ultimo: Date.now() - 20 * MIN, primer: Date.now() - 8 * 60 * MIN } };
+    await db.prepare('INSERT INTO torre_dia (fecha, choferes, ultima, intento) VALUES (?, ?, ?, ?)').bind(jornada(Date.now()), JSON.stringify(choferes), Date.now(), Date.now()).run();
+    const lu = await entrarConTorre();
+    const ver = await lu({ action: 'torre_reporte', cid: '1', que: 'ver' });
+    expect(ver.ok).toBe(true);
+    expect(ver.html).toContain('¡Terminaste la ruta, Lucas!');
+    expect(ver.html).toContain('93%');
+    const pedido = await lu({ action: 'torre_reporte', cid: '1', que: 'pedir' });
+    expect(pedido.ok).toBe(true);
+    expect(await lu({ action: 'torre_reporte', cid: '1', que: 'pedir' })).toMatchObject({ ok: false, error: 'Ya está pedido, esperando que salga' });
+    const cola = await lu({ action: 'torre_reportes_cola' });
+    expect(cola.pendientes).toHaveLength(1);
+    expect(cola.pendientes[0]).toMatchObject({ cid: '1', chofer: 'Lucas Roa', pedido_por: 'zoe.planet' });
+    // La tarjeta se abre por su clave, sin sesión
+    const tarjeta = await llamarRuta('/reporte/' + pedido.clave);
+    expect(tarjeta.status).toBe(200);
+    expect(await tarjeta.text()).toContain('Lucas');
+    expect((await llamarRuta('/reporte/' + '0'.repeat(32))).status).toBe(404);
+    expect((await lu({ action: 'torre_reporte_marcar', clave: pedido.clave, estado: 'enviado' })).ok).toBe(true);
+    expect((await lu({ action: 'torre_reportes_cola' })).pendientes).toHaveLength(0);
+    const d = await lu({ action: 'torre_datos' });
+    expect(d.reportes[1]).toMatchObject({ estado: 'enviado', pedido_por: 'zoe.planet' });
+    expect(await lu({ action: 'torre_reporte', cid: '1', que: 'pedir' })).toMatchObject({ ok: false, error: 'El reporte de hoy ya se mandó' });
+  });
+
+  it('un cliente no puede ver ni pedir reportes', async () => {
+    const { nume } = await escenario();
+    expect(await nume({ action: 'torre_reporte', cid: '1', que: 'ver' })).toMatchObject({ ok: false });
+    expect(await nume({ action: 'torre_reportes_cola' })).toMatchObject({ ok: false });
+  });
+});
+
+async function llamarRuta(ruta) {
+  const { env } = await import('cloudflare:workers');
+  const worker = (await import('../src/index.js')).default;
+  return worker.fetch(new Request('https://portal.test' + ruta), env);
+}
+

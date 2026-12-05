@@ -18,12 +18,15 @@ import { CORS, responderJson, leerParametros, err } from './http.js';
 import { ejecutar } from './acciones.js';
 import { servirImagen } from './imagenes.js';
 import { leerTorre, fuenteLightdata } from './torre.js';
+import { servirReporte } from './torre_reporte.js';
 
 export default {
   async fetch(request, env, ejecucion) {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
     if (url.pathname.startsWith('/img/')) return servirImagen(env, url);
+    // Tarjeta del reporte de fin de ruta (la clave es larga y al azar)
+    if (url.pathname.startsWith('/reporte/')) return servirReporte(env, url.pathname.slice(9));
 
     const p = await leerParametros(request, url);
     if (!p.action) return responderJson(err('Falta el parámetro action'));

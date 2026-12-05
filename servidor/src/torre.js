@@ -357,7 +357,7 @@ export async function datosTorre(db, me, p) {
   const hoy = jornada(ahora);
   const fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(p.fecha || '')) ? String(p.fecha) : hoy;
   const yo = String(me.usuario).toLowerCase();
-  const [dia, ev, ne, asig, ale, , dias] = await db.batch([
+  const [dia, ev, ne, asig, ale, , dias, reps] = await db.batch([
     db.prepare('SELECT * FROM torre_dia WHERE fecha = ?').bind(fecha),
     db.prepare('SELECT * FROM (SELECT cuando, cid, nombre, tipo, texto, id FROM torre_eventos WHERE fecha = ? ORDER BY id DESC LIMIT ?) ORDER BY id').bind(fecha, MAX_EVENTOS),
     db.prepare('SELECT * FROM torre_ne WHERE fecha = ? ORDER BY hora DESC').bind(fecha),
@@ -365,6 +365,7 @@ export async function datosTorre(db, me, p) {
     db.prepare('SELECT * FROM torre_alertas WHERE fecha = ?').bind(fecha),
     db.prepare('INSERT INTO torre_vistos (usuario, cuando) VALUES (?, ?) ON CONFLICT(usuario) DO UPDATE SET cuando = excluded.cuando').bind(yo, ahora),
     db.prepare('SELECT fecha FROM torre_dia WHERE ultima > 0 ORDER BY fecha DESC LIMIT 60'),
+    db.prepare('SELECT cid, estado, pedido_por, pedido_en, enviado_en, detalle FROM torre_reportes WHERE fecha = ?').bind(fecha),
   ]);
   const d = dia.results[0] || null;
   const zonas = json(d && d.zonas, {});
@@ -383,6 +384,7 @@ export async function datosTorre(db, me, p) {
     // Hoy: las de ahora. Un día anterior: las que quedaron guardadas ese día.
     asignaciones: fecha === hoy ? Object.fromEntries(asig.results.map((a) => [a.cid, a.usuario])) : json(d && d.asignaciones, {}),
     alertas: Object.fromEntries(ale.results.map((a) => [a.alerta, a])),
+    reportes: Object.fromEntries(reps.results.map((r) => [r.cid, r])),
     equipo: await equipoTorre(db),
     acciones: ACCIONES_ALERTA,
   });

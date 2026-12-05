@@ -103,6 +103,8 @@ function tcAlertas() {
     const e = tcEstado(c)[0];
     if (e === 'Sin movimiento' || e === 'Parado hace rato') L.push({ id: 'parado' + c.id + '-' + (c.ultimo || 'ini'), cid: c.id, nivel: e === 'Parado hace rato' ? 'alta' : '',
       titulo: `${e}: ${c.nombre}`, detalle: `Hace ${tcMinsSin(c)} min que no entrega ni marca nada. Le quedan ${c.camino} en camino.${c.fin ? ' (En la app tocó terminar ruta.)' : ''}` });
+    if (e === 'Terminó' && tcEsHoy() && !tcD.reportes[c.id] && tcMinsSin(c) >= 10) L.push({ id: 'fin' + c.id, cid: c.id, nivel: 'info', fin: true,
+      titulo: `Terminó: ${c.nombre}`, detalle: `No le quedan paquetes en camino. Entregó ${c.ent} de ${c.asig}${c.ne ? `, ${c.ne} no entregados` : ''}. Revisá y mandale el reporte de fin de ruta.` });
     if (c.camino && c.bat != null && c.bat < 20) L.push({ id: 'bat' + c.id, cid: c.id, nivel: c.bat < 10 ? 'alta' : '',
       titulo: `Batería ${c.bat}%: ${c.nombre}`, detalle: c.bat === 0 ? '0% puede ser que el celular no esté informando.' : 'Se puede quedar sin celular en la ruta.' });
   });
@@ -186,7 +188,7 @@ function tcFila(c) {
     <td class="tc-sub">${tcPrimerMov(c)}</td>
     <td>${c.camino ? (c.ultimo ? `hace ${m} min` : `<span class="tc-sub">sin cambios desde ${tcHora(tcD.desde)}</span>`) : '—'}</td>
     <td class="tc-bat" style="${c.bat != null && c.bat < 20 ? 'color:var(--danger)' : ''}">${c.bat == null ? '—' : c.bat + '%'}</td>
-    <td><span class="tc-chip ${cl}">${e}</span></td>
+    <td><span class="tc-chip ${cl}">${e}</span>${tcChipReporte(c.id)}</td>
     <td>${tcAsig(c.id) ? tcQuien(tcAsig(c.id)) : `<button class="tc-mini p" onclick='event.stopPropagation();tcAsignar(${jsArg([c.id])}, tcYo())'>Tomar</button>`}</td></tr>`;
 }
 
@@ -221,6 +223,8 @@ function tcAbrir(id, refrescar) {
       <span>Batería</span><span>${c.bat == null ? 'sin dato' : c.bat + '%'}</span>
       <span>Velocidad</span><span>${c.vel == null ? 'sin dato' : c.vel}</span>
       <span>Inicio / fin en la app</span><span class="tc-sub">${esc(c.inicio.slice(0, 5) || '—')} / ${esc(c.fin.slice(0, 5) || '—')} (de referencia, no se usa)</span></div>
+    <div class="section-label">Reporte de fin de ruta</div>
+    <div class="tc-rep-panel">${tcTextoReporte(id)}${tcEsHoy() && c.ent + c.ne > 0 ? `<button class="tc-mini p" onclick='tcVerReporte(${jsArg(id)})'>📤 Ver reporte</button>` : ''}</div>
     <div class="section-label">No entregados (${nes.length} de ${c.ne} con detalle)</div>
     ${nes.length ? nes.map(n => tcTarjetaNE(n)).join('') :'<p class="tc-sub">Todavía sin detalle: la torre trae las fichas de a poco para no cargar Lightdata.</p>'}
     <div class="section-label" style="margin-top:16px">Lo que fue pasando</div>
@@ -279,6 +283,7 @@ function tcTarjetaAle(a) {
     estado = `<div class="tc-viendo">👀 ${tcQuien(e.tomada_por)} la está viendo desde las ${tcHora(e.tomada_en)}</div>`;
     botones = `<button class="tc-mini p" onclick='tcAbrirResolver(${k})'>Resolver</button>${e.tomada_por === tcYo() ? `<button class="tc-mini" onclick='tcAlerta(${k}, "soltar")'>Soltar</button>` : ''}`;
   } else botones = `<button class="tc-mini" onclick='tcAlerta(${k}, "tomar")'>👀 Lo estoy viendo</button><button class="tc-mini p" onclick='tcAbrirResolver(${k})'>Resolver</button>`;
+  if (a.fin && !e.resuelta_por) botones = `<button class="tc-mini p" onclick='tcVerReporte(${jsArg(a.cid)})'>📤 Ver reporte</button>` + botones.replace(' p"', '"');
   const fotos = a.ne ? a.ne.fotos.filter(f => /^https:\/\/files\.lightdata\.app\//.test(f)) : [];
   const form = tcResolviendo === a.id ? `<div class="tc-resolver"><div class="tc-sub" style="margin-bottom:6px">¿Qué se hizo?</div>
       <div class="client-filter" style="margin-bottom:8px">${tcD.acciones.map(x => `<button class="client-chip" style="font-size:12px;padding:4px 10px" onclick='tcElegir(this, ${jsArg(x)})'>${esc(x)}</button>`).join('')}</div>
@@ -395,4 +400,63 @@ async function tcCopiarResumen() {
   const t = tcTextoResumen();
   try { await navigator.clipboard.writeText(t); toast('✓ Resumen copiado', { desc: 'Pegalo en WhatsApp.' }); }
   catch { prompt('Copiá el resumen:', t); }
+}
+
+// ── Reporte de fin de ruta para el chofer ──
+// Quien lo sigue lo revisa y lo pide; la PC de Planet lo manda por WhatsApp y lo marca.
+function tcChipReporte(id) {
+  const r = tcD.reportes[id];
+  if (!r) return '';
+  if (r.estado === 'enviado') return ` <span class="tc-chip tc-ok" title="Reporte enviado a las ${tcHora(r.enviado_en)}">📤</span>`;
+  if (r.estado === 'error') return ` <span class="tc-chip tc-mal" title="${esc(r.detalle)}">📤 ✕</span>`;
+  return ' <span class="tc-chip tc-info" title="Esperando que salga">📤 …</span>';
+}
+function tcTextoReporte(id) {
+  const r = tcD.reportes[id];
+  if (!r) return '<span class="tc-sub">Todavía no se le mandó.</span>';
+  const quien = `pedido por ${tcQuien(r.pedido_por)} a las ${tcHora(r.pedido_en)}`;
+  if (r.estado === 'enviado') return `<span>✓ Enviado a las ${tcHora(r.enviado_en)} · <span class="tc-sub">${quien}</span></span>`;
+  if (r.estado === 'error') return `<span style="color:var(--danger)">No salió: ${esc(r.detalle)}</span> <span class="tc-sub">${quien}</span>`;
+  return `<span>⏳ Esperando que lo mande la PC de Planet · <span class="tc-sub">${quien}</span></span>`;
+}
+async function tcVerReporte(id) {
+  let m = $('tc-modal');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'tc-modal';
+    m.className = 'tc-modal';
+    m.innerHTML = `<div class="tc-modal-caja" role="dialog" aria-label="Reporte de fin de ruta"><div class="tc-modal-cab"><b id="tc-modal-tit">Reporte de fin de ruta</b><button class="icon-btn" onclick="tcCerrarReporte()" aria-label="Cerrar">✕</button></div>
+      <iframe id="tc-modal-frame" title="Vista previa del reporte" sandbox="allow-same-origin"></iframe><div class="tc-modal-pie" id="tc-modal-pie"></div></div>`;
+    m.addEventListener('click', ev => { if (ev.target === m) tcCerrarReporte(); });
+    document.body.appendChild(m);
+  }
+  $('tc-modal-pie').innerHTML = '<span class="tc-sub">Armando el reporte…</span>';
+  $('tc-modal-frame').srcdoc = '';
+  m.classList.add('on');
+  const r = await api({ action: 'torre_reporte', cid: id, que: 'ver' });
+  if (!r.ok) { $('tc-modal-pie').innerHTML = `<span style="color:var(--danger)">${esc(r.error || 'No se pudo armar')}</span>`; return; }
+  $('tc-modal-tit').textContent = 'Reporte de ' + r.datos.nombre;
+  $('tc-modal-frame').srcdoc = r.html;
+  const rep = tcD.reportes[id];
+  const aviso = r.datos.camino ? `<div class="tc-modal-aviso">⚠️ Todavía tiene ${r.datos.camino} paquetes en camino. ¿Seguro que terminó?</div>` : '';
+  $('tc-modal-pie').innerHTML = aviso + (rep && rep.estado !== 'error'
+    ? `<div>${tcTextoReporte(id)}</div>${rep.estado === 'pendiente' ? `<button class="tc-mini" onclick='tcCancelarReporte(${jsArg(id)})'>Cancelar el envío</button>` : ''}`
+    : `<span class="tc-sub">Le llega al chofer por el WhatsApp de Planet, tal cual se ve acá.</span>
+       <button class="btn-send" onclick='tcPedirReporte(${jsArg(id)}, this)'>Enviar al chofer</button>`);
+}
+function tcCerrarReporte() { const m = $('tc-modal'); if (m) m.classList.remove('on'); }
+async function tcPedirReporte(id, btn) {
+  btn.disabled = true;
+  const r = await api({ action: 'torre_reporte', cid: id, que: 'pedir' });
+  if (!r.ok) { btn.disabled = false; return toast(r.error || 'No se pudo'); }
+  toast('✓ Reporte en camino', { desc: 'La PC de Planet lo manda por WhatsApp en unos minutos.' });
+  tcCerrarReporte();
+  tcCargar();
+}
+async function tcCancelarReporte(id) {
+  const r = await api({ action: 'torre_reporte', cid: id, que: 'cancelar' });
+  if (!r.ok) return toast(r.error || 'No se pudo');
+  toast('Envío cancelado');
+  tcCerrarReporte();
+  tcCargar();
 }
