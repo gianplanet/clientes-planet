@@ -19,6 +19,7 @@ let appUltimoEnvio = 0;
 let appEnviando = false;
 let appUltimoPunto = null;                        // { t, acc }
 let appError = '';
+let appTimer = null;
 
 const appPlugin = (nombre) => (APP_NATIVA && Capacitor.Plugins && Capacitor.Plugins[nombre]) || null;
 const appHoraAR = (ms) => new Date(ms - 3 * 3600000).getUTCHours();
@@ -43,13 +44,19 @@ function appGpsArrancar() {
     requestPermissions: true,
     stale: false,
     distanceFilter: 25,
-  }, appNuevaPosicion)).then((id) => { appWatcher = id; }).catch((e) => { appWatcher = null; appError = 'No se pudo arrancar el GPS: ' + (e && e.message || e); chfPintarUbic(); });
+  }, appNuevaPosicion)).then((id) => {
+    appWatcher = id;
+    // Quieto, el GPS no avisa nada: igual se manda lo pendiente cada minuto
+    clearInterval(appTimer);
+    appTimer = setInterval(() => { if (appCola().length) appMandar(); }, APP_MANDAR_CADA_MS);
+  }).catch((e) => { appWatcher = null; appError = 'No se pudo arrancar el GPS: ' + (e && e.message || e); chfPintarUbic(); });
 }
 
 function appGpsParar() {
   const bg = appPlugin('BackgroundGeolocation');
   if (bg && appWatcher && appWatcher !== 'arrancando') bg.removeWatcher({ id: appWatcher }).catch(() => {});
   appWatcher = null;
+  clearInterval(appTimer);
 }
 
 async function appNuevaPosicion(pos, error) {
@@ -100,7 +107,11 @@ async function appMandar() {
       cola = appCola().filter((p) => !tanda.some((x) => x.t === p.t));
       appGuardarCola(cola);
     }
-  } finally { appEnviando = false; chfPintarUbic(); }
+  } finally {
+    appEnviando = false;
+    chfPintarUbic();
+    if (!document.hidden && Date.now() - appUltimoEnvio < 5000) appMiDia();   // con lo recién mandado
+  }
 }
 
 // Texto para la franja de ubicación de la pantalla del chofer
