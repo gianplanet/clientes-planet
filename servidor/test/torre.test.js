@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { crearUsuario, entrar, escenario, db } from './ayuda.js';
-import { leerTorre, jornada, clasificar, MIN_ENTRE_LECTURAS_MS } from '../src/torre.js';
+import { leerTorre, jornada, clasificar, zonaLimpia, MIN_ENTRE_LECTURAS_MS } from '../src/torre.js';
 
 // Un mediodía de Argentina (15:00 UTC) de una fecha fija
 const MEDIODIA = Date.UTC(2026, 11, 4, 15, 0, 0);
@@ -196,3 +196,44 @@ describe('torre: trabajo en equipo', () => {
     expect((await torre({ action: 'torre_alerta', alerta: 'parado1', que: 'reabrir' })).ok).toBe(true);
   });
 });
+
+describe('torre: zonas', () => {
+  it('"SUR 7 - Z5" es la zona SUR 7 de la región SUR', () => {
+    expect(zonaLimpia('SUR 7 - Z5')).toEqual({ zona: 'SUR 7', region: 'SUR' });
+    expect(zonaLimpia('caba 3 - z1')).toEqual({ zona: 'CABA 3', region: 'CABA' });
+    expect(zonaLimpia('')).toEqual({ zona: '', region: '' });
+  });
+
+  it('lee el listado de a una página por lectura y le pone a cada chofer su zona principal', async () => {
+    const f = falso({ choferes: { 1: ch(40, 10, 0, 30), 2: ch(30, 5, 0, 25) } });
+    const paginas = [
+      [{ cid: '1', zona: 'SUR 7 - Z5' }, { cid: '1', zona: 'SUR 7 - Z5' }, { cid: '2', zona: 'CABA 3 - Z1' }],
+      [{ cid: '1', zona: 'SUR 8 - Z5' }, { cid: '2', zona: 'CABA 3 - Z1' }],
+    ];
+    f.pedidos.asignados = 0;
+    f.asignados = async (fecha, pagina) => { f.pedidos.asignados++; f.fecha = fecha; return { filas: paginas[pagina - 1], paginas: 2 }; };
+    await leerTorre(db, f, MEDIODIA);
+    expect(f.pedidos.asignados).toBe(1);
+    expect(f.fecha).toBe('04/12/2026');
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    expect(f.pedidos.asignados).toBe(2);
+    let lu = await entrarConTorre();
+    const d = await lu({ action: 'torre_datos', fecha: '2026-12-04' });
+    expect(d.choferes.find((c) => c.id === '1')).toMatchObject({ zona: 'SUR 7', region: 'SUR' });
+    expect(d.choferes.find((c) => c.id === '2')).toMatchObject({ zona: 'CABA 3', region: 'CABA' });
+    // Ya están todos con zona: no se vuelve a leer el listado
+    await leerTorre(db, f, MEDIODIA + 10 * MIN);
+    await leerTorre(db, f, MEDIODIA + 90 * MIN);
+    expect(f.pedidos.asignados).toBe(2);
+    // Aparece un chofer sin zona: se vuelve a mirar, pero no antes de una hora desde la última vez
+    f.estado.choferes = { ...f.estado.choferes, 5: ch(20, 0, 0, 20) };
+    await leerTorre(db, f, MEDIODIA + 95 * MIN);
+    expect(f.pedidos.asignados).toBe(3);
+  });
+});
+
+async function entrarConTorre() {
+  await crearUsuario('zoe.planet', { team: 'planet', nombre: 'Zoe' });
+  await db.prepare("UPDATE usuarios SET torre = 1 WHERE usuario = 'zoe.planet'").run();
+  return entrar('zoe.planet');
+}

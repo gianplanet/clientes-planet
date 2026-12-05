@@ -1423,6 +1423,7 @@ body {
 .tc-tabla tr.tc-grupo td { background: var(--surface); font-size: 13px; padding: 8px; }
 .tc-grupo-fila { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tc-grupo-fila b { font-size: 14px; }
+.tc-siguen { display: inline-flex; gap: 3px; align-items: center; }
 .tc-ne-num { color: var(--danger); font-weight: 600; white-space: nowrap; }
 .tc-sub { font-size: 12px; color: var(--text-muted); }
 .tc-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--card-border); min-width: 110px; }

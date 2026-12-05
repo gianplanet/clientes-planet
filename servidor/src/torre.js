@@ -26,6 +26,7 @@ const EMPRESA = 12;
 const RUTA_EN_MANO = '/modules/hdr_ruteate/enMano_rut/controlador.php';
 const RUTA_RUTEATE = '/modules/hdr_ruteate/listado/controlador.php';
 const RUTA_FICHA = '/modules/envios/alta/controlador.php';
+const RUTA_LISTADO = '/modules/envios/listado/procesar_listado.php';
 
 export const MIN_ENTRE_LECTURAS_MS = 5 * 60000 - 20000;   // el cron es cada 5 min: margen por si se adelanta
 const MAX_FICHAS = 12;          // fichas de no entregados por lectura
@@ -33,6 +34,11 @@ const MAX_RUTAS = 8;            // choferes a los que se les mira la ruta por le
 const REPASO = 3;               // choferes con no entregados viejos que se repasan por lectura
 const PAUSA_MS = 1500;          // entre consultas a Lightdata
 const MAX_EVENTOS = 400;
+// Zonas: listado por fecha de asignación, una página por corrida
+const ZONAS_POR_PAGINA = 500;
+const ZONAS_MAX_PAGINAS = 8;
+const ZONAS_REPETIR_MS = 60 * 60000;   // si aparece un chofer sin zona, se vuelve a mirar como mucho cada 1 hora
+const TODOS_LOS_ESTADOS = '0,1,2,3,5,6,7,8,9,10,11,12,13,14,15,16,22,23,30,31';
 
 const ESTADOS_NE = { 6: 'No entregado', 10: 'No entregado 2da visita', 15: 'Rechazado por el comprador' };
 // Categorías de Lightdata que no son choferes (misma lista que el motor del informe de flota)
@@ -61,6 +67,11 @@ const limpio = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
 const NO_SON = new Set(NO_SON_CHOFERES.map(norm));
 export const noEsChofer = (nombre) => NO_SON.has(norm(nombre));
 export const tipoDe = (nombre) => (/logistica|mensajeria|punto alas/.test(norm(nombre)) ? 'logistica' : 'chofer');
+// "SUR 7 - Z5" → zona "SUR 7" (el sufijo es el nivel de tarifa) y región "SUR"
+export function zonaLimpia(z) {
+  const zona = limpio(z).replace(/\s*-\s*Z\d+\s*$/i, '').toUpperCase();
+  return { zona, region: zona.replace(/\s*\d.*$/, '').trim() || zona };
+}
 const num = (d, k) => { const n = Number(d[k]); return Number.isFinite(n) ? n : 0; };
 const json = (s, d) => { if (s == null || s === '') return d; try { return JSON.parse(s) ?? d; } catch { return d; } };
 
@@ -121,6 +132,19 @@ export function fuenteLightdata(env) {
     },
     ruta: (cid) => pedir(RUTA_RUTEATE, { operador: 'getOrdenesEnvioOperador', cadete: String(cid) }),
     ficha: (did) => pedir(RUTA_FICHA, { operador: 'get', did: String(did) }),
+    // Envíos asignados en una fecha (dd/mm/aaaa), de a una página: [{ cid, zona }] y cuántas páginas hay
+    asignados: async (fecha, pagina) => {
+      const filtros = {
+        asignado: '2', nombrecliente: '', nombre: '', cp: '', estado: TODOS_LOS_ESTADOS, logisticaInversa: '2',
+        fecha_desde: fecha, fecha_hasta: fecha, zonasdeentrega: '', origen: '', cadete: '', idml: '', tracking_number: '',
+        tipo_fecha: '3', domicilio: '0', obs: '2',
+      };
+      const datos = [['cantxpagina', String(ZONAS_POR_PAGINA)], ['pagina', String(pagina)], ['excel', '0'],
+        ...Object.entries(filtros).map(([k, v]) => [`filtros[${k}]`, v]), ['elim', '0']];
+      const r = await pedir(RUTA_LISTADO, datos);
+      const filas = Array.isArray(r.rows) ? r.rows : Object.values(r.rows || {});
+      return { filas: filas.map((f) => ({ cid: String(f.didcadete || ''), zona: f.zona })), paginas: Number(r.totalPaginas) || 1 };
+    },
     pausa: () => new Promise((r) => setTimeout(r, PAUSA_MS)),
   };
 }
@@ -217,7 +241,46 @@ export async function leerTorre(db, fuente, ahora = Date.now(), { fichas = true 
   } catch (e) {
     await db.prepare('UPDATE torre_dia SET mensaje = ? WHERE fecha = ?').bind('No se pudieron traer fichas de no entregados: ' + texto(e.message, 120), fecha).run();
   }
+  try {
+    await avanzarZonas(db, fuente, { fecha, ahora, choferes, antes });
+  } catch (e) {
+    console.error('Torre de control: zonas', e);
+  }
   return { leyo: true, choferes: lista.length, eventos: eventos.length };
+}
+
+// Zona de cada chofer: la que más envíos tiene entre los asignados del día. Se lee el listado de
+// Lightdata de a una página por corrida; arranca cuando hay choferes con paquetes y se repite solo
+// si aparece alguno sin zona (como mucho cada 1 hora).
+async function avanzarZonas(db, fuente, { fecha, ahora, choferes, antes }) {
+  if (!fuente.asignados) return;
+  const zonas = json(antes.zonas, {});
+  let job = json(antes.zonas_job, null);
+  if (!job) {
+    const conPaquetes = Object.keys(choferes).filter((cid) => choferes[cid].asig > 0);
+    if (!conPaquetes.length) return;
+    const faltan = conPaquetes.some((cid) => !zonas[cid]);
+    if (antes.zonas_en && (!faltan || ahora - antes.zonas_en < ZONAS_REPETIR_MS)) return;
+    job = { pagina: 1, cuentas: {} };
+  }
+  await fuente.pausa();
+  const r = await fuente.asignados(`${fecha.slice(8, 10)}/${fecha.slice(5, 7)}/${fecha.slice(0, 4)}`, job.pagina);
+  for (const f of r.filas) {
+    const z = zonaLimpia(f.zona).zona;
+    if (!f.cid || !z) continue;
+    const c = job.cuentas[f.cid] || (job.cuentas[f.cid] = {});
+    c[z] = (c[z] || 0) + 1;
+  }
+  if (job.pagina < Math.min(r.paginas, ZONAS_MAX_PAGINAS)) {
+    job.pagina++;
+    await db.prepare('UPDATE torre_dia SET zonas_job = ? WHERE fecha = ?').bind(JSON.stringify(job), fecha).run();
+    return;
+  }
+  for (const [cid, envios] of Object.entries(job.cuentas)) {
+    const zona = Object.entries(envios).sort((a, b) => b[1] - a[1])[0][0];
+    zonas[cid] = { ...zonaLimpia(zona), envios };
+  }
+  await db.prepare("UPDATE torre_dia SET zonas = ?, zonas_job = '', zonas_en = ? WHERE fecha = ?").bind(JSON.stringify(zonas), ahora, fecha).run();
 }
 
 async function buscarNoEntregados(db, fuente, { fecha, ahora, ant, choferes, antes }) {
@@ -299,7 +362,8 @@ export async function datosTorre(db, me, p) {
     db.prepare('INSERT INTO torre_vistos (usuario, cuando) VALUES (?, ?) ON CONFLICT(usuario) DO UPDATE SET cuando = excluded.cuando').bind(yo, ahora),
   ]);
   const d = dia.results[0] || null;
-  const choferes = Object.entries(json(d && d.choferes, {})).map(([id, c]) => ({ id, ...c }));
+  const zonas = json(d && d.zonas, {});
+  const choferes = Object.entries(json(d && d.choferes, {})).map(([id, c]) => ({ id, ...c, zona: (zonas[id] && zonas[id].zona) || '', region: (zonas[id] && zonas[id].region) || '' }));
   return ok({
     fecha, ahora, yo,
     ultima: d ? d.ultima : 0, desde: d ? d.desde : 0, segundos: d ? d.segundos : 0,
