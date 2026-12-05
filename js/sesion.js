@@ -328,13 +328,13 @@ async function actualizarPermisos() {
   const res = await api({ action: 'yo' });
   if (!res.ok || !res.user || !sesion || sesion.token !== token) return;
   const equipoAntes = sesion.team;
-  const seccionesAntes = `${!!sesion.cobros},${!!sesion.colectas}`;
+  const seccionesAntes = `${!!sesion.cobros},${!!sesion.colectas},${!!sesion.torre}`;
   Object.assign(sesion, res.user);
   local.guardar('planet_user', sesion);
   // Cambió de equipo (o de secciones, si es "Solo secciones"): la pantalla es otra, se arma de cero
   if (sesion.team !== equipoAntes) { location.reload(); return; }
-  if (soloSecciones() && `${!!sesion.cobros},${!!sesion.colectas}` !== seccionesAntes) { location.reload(); return; }
-  if (esPlanet()) { mostrarBotonCobros(); mostrarBotonColectas(); }
+  if (soloSecciones() && `${!!sesion.cobros},${!!sesion.colectas},${!!sesion.torre}` !== seccionesAntes) { location.reload(); return; }
+  if (esPlanet()) { mostrarBotonCobros(); mostrarBotonColectas(); mostrarBotonTorre(); }
 }
 
 // Al abrir el portal: si quedó una sesión guardada, entra directo mostrando

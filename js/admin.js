@@ -129,6 +129,7 @@ function filaUsuario(u) {
       ${u.team === 'colectas' ? '<span class="etiqueta colectas">Solo Colectas</span>'
         : (u.team === 'planet' || u.team === 'secciones') && Number(u.colectas) === 1 ? '<span class="etiqueta colectas">Colectas</span>' : ''}
       ${u.team === 'chofer' ? '<span class="etiqueta colectas">Chofer</span>' : ''}
+      ${(u.team === 'planet' || u.team === 'secciones') && Number(u.torre) === 1 ? '<span class="etiqueta torre">Torre</span>' : ''}
       ${u.role === 'admin' ? '<span class="etiqueta admin">Admin</span>' : ''}
       <div class="fila-acciones">
         ${u.team === 'chofer' ? '' : `<button class="btn-chico" onclick="editarUsuario(${jsArg(u.usuario)})">Editar</button>`}
@@ -167,6 +168,8 @@ function filaEditandoUsuario(u) {
             Ve <b>Contrareembolso</b></label>
           <label class="check-fila"><input type="checkbox" id="eu-colectas"${Number(u.colectas) === 1 ? ' checked' : ''}>
             Ve <b>Colectas</b> <span class="field-hint">(colectas del día, clientes y choferes)</span></label>
+          <label class="check-fila"><input type="checkbox" id="eu-torre"${Number(u.torre) === 1 ? ' checked' : ''}>
+            Ve la <b>Torre de control</b> <span class="field-hint">(seguimiento de choferes en vivo)</span></label>
         </div>
         <div class="field" id="eu-role-wrap"${['cobros', 'colectas', 'secciones'].includes(u.team) ? ' hidden' : ''}><label>Rol</label>
           <select id="eu-role">${opcion('user', 'Usuario', u.role)}${opcion('admin', 'Admin', u.role)}</select>
@@ -215,7 +218,8 @@ async function guardarUsuario(usuario, btn) {
   if (team === 'planet' || team === 'secciones') {
     params.cobros = $('eu-cobros').checked;
     params.colectas = $('eu-colectas').checked;
-    if (team === 'secciones' && !params.cobros && !params.colectas) return toast('Tildá al menos una sección');
+    params.torre = $('eu-torre').checked;
+    if (team === 'secciones' && !params.cobros && !params.colectas && !params.torre) return toast('Tildá al menos una sección');
   }
   const listo = ocupado(btn, 'Guardando...');
   const res = await api(params);
@@ -245,16 +249,16 @@ async function crearUsuario(btn) {
   const cliente = team === 'cliente' ? $('nu-empresa').value : '-';
   if (!usuario || !nombre || !password) { sacudirVacios(['nu-user', 'nu-name', 'nu-pass']); return toast('Completá usuario, nombre y contraseña'); }
   if (team === 'cliente' && !cliente) { sacudir($('nu-empresa')); return toast('Completá la empresa del cliente'); }
-  const cobros = $('nu-cobros').checked, colectas = $('nu-colectas').checked;
-  if (team === 'secciones' && !cobros && !colectas) return toast('Tildá al menos una sección');
+  const cobros = $('nu-cobros').checked, colectas = $('nu-colectas').checked, torre = $('nu-torre').checked;
+  if (team === 'secciones' && !cobros && !colectas && !torre) return toast('Tildá al menos una sección');
 
   const listo = ocupado(btn, 'Creando...');
-  const res = await api({ action: 'crear_usuario', usuario, password, nombre, team, cliente, role: $('nu-role').value, cobros, colectas });
+  const res = await api({ action: 'crear_usuario', usuario, password, nombre, team, cliente, role: $('nu-role').value, cobros, colectas, torre });
   listo();
   if (!res.ok) return toast('Error: ' + (res.error || 'No se pudo crear'));
   toast('✓ Usuario creado');
   ['nu-user', 'nu-name', 'nu-pass', 'nu-empresa'].forEach(id => { $(id).value = ''; });
-  $('nu-cobros').checked = $('nu-colectas').checked = false;
+  $('nu-cobros').checked = $('nu-colectas').checked = $('nu-torre').checked = false;
   $('new-user-form').hidden = true;
   cargarUsuarios();
 }

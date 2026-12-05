@@ -119,7 +119,7 @@ describe('administración', () => {
     const u = await db.prepare("SELECT team, role FROM usuarios WHERE usuario = 'raro'").first();
     expect(u).toEqual({ team: 'cliente', role: 'user' });
     const lista = (await admin({ action: 'usuarios' })).usuarios;
-    expect(lista.find((x) => x.usuario === 'juan.nume')).toEqual({ usuario: 'juan.nume', nombre: 'Juan', team: 'cliente', cliente: 'NUME', role: 'user', cobros: 0, colectas: 0, turno_desde: null, turno_hasta: null });
+    expect(lista.find((x) => x.usuario === 'juan.nume')).toEqual({ usuario: 'juan.nume', nombre: 'Juan', team: 'cliente', cliente: 'NUME', role: 'user', cobros: 0, colectas: 0, torre: 0, turno_desde: null, turno_hasta: null });
     expect(lista[0].password_hash).toBeUndefined();
   });
 

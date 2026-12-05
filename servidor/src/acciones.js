@@ -8,9 +8,10 @@
 //   admin   → solo admins de Planet
 //   cobros  → los de "solo Cobros" y la gente de Planet con el permiso (ver auth.js)
 //   colectas → los de "solo Colectas" y la gente de Planet con el permiso
+//   torre   → gente de Planet o de "Solo secciones" con el permiso de Torre de control
 
 import { ok, err, authErr } from './http.js';
-import { login, logout, usuarioDeSesion, esPlanet, esAdmin, tieneCobros, tieneColectas, soloUnModulo, soloCobros, soloColectas, soloSecciones, soloChofer } from './auth.js';
+import { login, logout, usuarioDeSesion, esPlanet, esAdmin, tieneCobros, tieneColectas, tieneTorre, soloUnModulo, soloCobros, soloColectas, soloSecciones, soloChofer } from './auth.js';
 import { listarConsultas, ultimoCambio, nuevaConsulta, responder, cambiarEstado } from './consultas.js';
 import { metricas } from './metricas.js';
 import { listarNotas, guardarNota, borrarNota } from './notas.js';
@@ -28,6 +29,7 @@ import {
 } from './colectas.js';
 import { traerDeLightdata } from './colectas_lightdata.js';
 import { lightdataColectas, ubicacionesLightdata } from './lightdata.js';
+import { datosTorre, asignarTorre, alertaTorre, actualizarTorre } from './torre.js';
 import { miDia, marcar, guardarUbicacion, crearAcceso, quitarAcceso, accesosDeChoferes, avisarCambio, mapaChoferes } from './colectas_chofer.js';
 
 // Lo que se manda al cargar y en cada actualización: consultas + (para Planet)
@@ -39,7 +41,7 @@ async function paquete(db, me, p) {
 }
 
 function datosUsuario(u) {
-  return { usuario: u.usuario, nombre: u.nombre, team: u.team, cliente: u.cliente, role: u.role, cobros: tieneCobros(u), colectas: tieneColectas(u), chofer: soloChofer(u) };
+  return { usuario: u.usuario, nombre: u.nombre, team: u.team, cliente: u.cliente, role: u.role, cobros: tieneCobros(u), colectas: tieneColectas(u), torre: tieneTorre(u), chofer: soloChofer(u) };
 }
 
 const ACCIONES = {
@@ -163,6 +165,13 @@ const ACCIONES = {
     },
   },
 
+  // Torre de control (los datos los trae el lector programado: ver torre.js)
+  torre_datos: { acceso: 'torre', fn: ({ db, me, p }) => datosTorre(db, me, p) },
+  torre_asignar: { acceso: 'torre', fn: ({ db, me, p }) => asignarTorre(db, me, p) },
+  torre_alerta: { acceso: 'torre', fn: ({ db, me, p }) => alertaTorre(db, me, p) },
+  // Lectura a pedido: respeta los 5 minutos entre lecturas (no le carga nada extra a Lightdata)
+  torre_actualizar: { acceso: 'torre', fn: ({ env, ctx }) => actualizarTorre(env, ctx) },
+
   metricas: { acceso: 'admin', fn: ({ db, p }) => metricas(db, p) },
   usuarios: { acceso: 'admin', fn: ({ db }) => listarUsuarios(db) },
   crear_usuario: { acceso: 'admin', fn: ({ db, p }) => crearUsuario(db, p) },
@@ -180,6 +189,7 @@ const PERMITIDO = {
   admin: esAdmin,
   cobros: tieneCobros,
   colectas: tieneColectas,
+  torre: tieneTorre,
   chofer: soloChofer,
   avisos: (u) => !soloCobros(u) && !soloColectas(u) && !soloSecciones(u),   // clientes, Planet y choferes
 };

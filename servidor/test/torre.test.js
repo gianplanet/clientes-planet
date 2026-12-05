@@ -1,0 +1,198 @@
+import { describe, it, expect } from 'vitest';
+import { crearUsuario, entrar, escenario, db } from './ayuda.js';
+import { leerTorre, jornada, clasificar, MIN_ENTRE_LECTURAS_MS } from '../src/torre.js';
+
+// Un mediodía de Argentina (15:00 UTC) de una fecha fija
+const MEDIODIA = Date.UTC(2026, 11, 4, 15, 0, 0);
+const MIN = 60000;
+
+// Lightdata falso: cuenta las consultas, como para ver que no se le carga de más
+function falso({ choferes, rutas = {}, fichas = {}, nombres }) {
+  const f = {
+    pedidos: { enMano: 0, nombres: 0, ruta: 0, ficha: 0 },
+    estado: { choferes, rutas, fichas },
+    async enMano() { f.pedidos.enMano++; return { estado: true, hora: '12:00', dataChofer: f.estado.choferes, dataEnvios: {} }; },
+    async nombres() { f.pedidos.nombres++; return nombres || { 1: 'Lucas Roa', 2: 'David Maciel', 3: 'DD Deposito Deposito', 4: 'Mensajeria JM' }; },
+    async ruta(cid) { f.pedidos.ruta++; return { dataEnvios: f.estado.rutas[cid] || {} }; },
+    async ficha(did) { f.pedidos.ficha++; return f.estado.fichas[did] || {}; },
+    async pausa() {},
+  };
+  return f;
+}
+// Columnas de En mano RUT: 50 asignados, 2 en camino, 103 entregados, 102 no entregados, 101 batería
+const ch = (asig, ent, ne, camino, extra = {}) => ({ 50: asig, 103: ent, 102: ne, 2: camino, 101: 80, ...extra });
+
+async function conTorre() {
+  const esc = await escenario();
+  await db.prepare("UPDATE usuarios SET torre = 1 WHERE usuario = 'beto.planet'").run();
+  await crearUsuario('lu.planet', { team: 'planet', nombre: 'Lucía' });
+  await db.prepare("UPDATE usuarios SET torre = 1 WHERE usuario = 'lu.planet'").run();
+  esc.torre = await entrar('beto.planet');
+  esc.lu = await entrar('lu.planet');
+  return esc;
+}
+
+describe('torre: permisos', () => {
+  it('solo entra quien tiene el permiso de Torre de control', async () => {
+    const { torre, planet, admin, nume } = await conTorre();
+    expect((await torre({ action: 'torre_datos' })).ok).toBe(true);
+    expect(torre.login.user.torre).toBe(true);
+    await db.prepare("UPDATE usuarios SET torre = 0 WHERE usuario = 'beto.planet'").run();
+    expect(await planet({ action: 'torre_datos' })).toMatchObject({ ok: false, error: 'No tenés permiso para esta acción' });
+    expect(await admin({ action: 'torre_datos' })).toMatchObject({ ok: false });
+    expect(await nume({ action: 'torre_datos' })).toMatchObject({ ok: false });
+    expect(await nume({ action: 'torre_asignar', cids: ['1'], usuario: 'nico.nume' })).toMatchObject({ ok: false });
+  });
+
+  it('un cliente no entra aunque le tilden el permiso', async () => {
+    const { admin } = await escenario();
+    expect((await admin({ action: 'editar_usuario', usuario: 'nico.nume', torre: true })).ok).toBe(true);
+    const nico = await entrar('nico.nume');
+    expect(nico.login.user.torre).toBe(false);
+    expect(await nico({ action: 'torre_datos' })).toMatchObject({ ok: false });
+  });
+
+  it('"Solo secciones" puede tener solo la torre', async () => {
+    const { admin } = await escenario();
+    expect((await admin({ action: 'crear_usuario', usuario: 'ruteo', nombre: 'Ruteo', password: 'clave123', team: 'secciones', torre: true })).ok).toBe(true);
+    const ruteo = await entrar('ruteo');
+    expect(ruteo.login.user).toMatchObject({ team: 'secciones', torre: true, cobros: false, colectas: false });
+    expect((await ruteo({ action: 'torre_datos' })).ok).toBe(true);
+    expect((await ruteo({ action: 'consultas' })).ok).toBe(false);
+    expect(await admin({ action: 'crear_usuario', usuario: 'nada', nombre: 'Nada', password: 'clave123', team: 'secciones' })).toMatchObject({ ok: false, error: 'Tildá al menos una sección' });
+  });
+});
+
+describe('torre: el lector', () => {
+  it('lee, saca las categorías que no son choferes y anota los cambios', async () => {
+    const f = falso({ choferes: { 1: ch(40, 10, 1, 29), 2: ch(30, 5, 0, 25), 3: ch(5, 0, 0, 5) } });
+    expect(await leerTorre(db, f, MEDIODIA)).toMatchObject({ leyo: true, choferes: 2 });
+    f.estado.choferes = { 1: ch(40, 13, 2, 25), 2: ch(30, 5, 0, 25), 3: ch(5, 0, 0, 5) };
+    expect((await leerTorre(db, f, MEDIODIA + 5 * MIN)).leyo).toBe(true);
+
+    const dia = await db.prepare('SELECT * FROM torre_dia WHERE fecha = ?').bind(jornada(MEDIODIA)).first();
+    const choferes = JSON.parse(dia.choferes);
+    expect(Object.keys(choferes).sort()).toEqual(['1', '2']);              // el depósito no es un chofer
+    expect(choferes[1]).toMatchObject({ nombre: 'Lucas Roa', ent: 13, ne: 2, ultimo: MEDIODIA + 5 * MIN, primer: MEDIODIA + 5 * MIN });
+    expect(choferes[2].ultimo).toBe(0);                                     // no se movió
+    const { results } = await db.prepare('SELECT tipo, texto FROM torre_eventos ORDER BY id').all();
+    expect(results).toEqual([{ tipo: 'ent', texto: 'entregó 3' }, { tipo: 'ne', texto: '1 no entregado' }]);
+    expect(f.pedidos.nombres).toBe(1);                                      // los nombres se piden una vez
+  });
+
+  it('nunca lee dos veces en menos de 5 minutos, ni de 3 a 8 de la mañana', async () => {
+    const f = falso({ choferes: { 1: ch(40, 10, 1, 29) } });
+    await leerTorre(db, f, MEDIODIA);
+    expect(await leerTorre(db, f, MEDIODIA + 2 * MIN)).toMatchObject({ leyo: false });
+    expect(await leerTorre(db, f, MEDIODIA + MIN_ENTRE_LECTURAS_MS - 1000)).toMatchObject({ leyo: false });
+    expect(f.pedidos.enMano).toBe(1);
+    const madrugada = Date.UTC(2026, 11, 5, 9, 0, 0);   // 6:00 de Argentina
+    expect(await leerTorre(db, f, madrugada)).toMatchObject({ leyo: false, motivo: 'fuera de horario' });
+    expect(f.pedidos.enMano).toBe(1);
+  });
+
+  it('lo de la madrugada es de la jornada anterior', () => {
+    expect(jornada(Date.UTC(2026, 11, 5, 3, 30))).toBe('2026-12-04');     // 00:30 del 5 en Argentina
+    expect(jornada(Date.UTC(2026, 11, 5, 15, 0))).toBe('2026-12-05');
+  });
+
+  it('corta solo cuando ya no queda nadie en la calle (dos lecturas seguidas)', async () => {
+    const f = falso({ choferes: { 1: ch(40, 39, 1, 0) } });
+    await leerTorre(db, f, MEDIODIA);
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    expect(await leerTorre(db, f, MEDIODIA + 10 * MIN)).toMatchObject({ leyo: false, motivo: 'no queda nadie en la calle' });
+    expect(f.pedidos.enMano).toBe(2);
+  });
+
+  it('a la mañana, sin reparto todavía, no corta', async () => {
+    const f = falso({ choferes: { 1: ch(40, 0, 0, 0) } });
+    for (let i = 0; i < 4; i++) expect((await leerTorre(db, f, MEDIODIA + i * 5 * MIN)).leyo).toBe(true);
+  });
+
+  it('si Lightdata pide esperar, lo anota y no rompe nada', async () => {
+    const f = falso({ choferes: {} });
+    f.enMano = async () => ({ estado: false });
+    expect(await leerTorre(db, f, MEDIODIA)).toMatchObject({ leyo: false });
+    const dia = await db.prepare('SELECT mensaje FROM torre_dia').first();
+    expect(dia.mensaje).toContain('exceso de solicitudes');
+  });
+});
+
+describe('torre: no entregados', () => {
+  const fichaCompleta = {
+    historial: [{ estado: '6', fecha: '04/12/2026 12:03', quien: 'Lucas  Roa', ilat: '-34.6', ilong: '-58.4' }],
+    Observaciones: [{ fecha: '04/12/2026 12:03', observacion: 'nadie en domicilio', quien: 'Lucas Roa' }],
+    imagenes: [{ nombre: 'img_1.jpg', url: 'https://files.lightdata.app/upload/12/111/img_1.jpg' }],
+  };
+
+  it('trae la ficha solo de los choferes a los que les subió el contador', async () => {
+    const f = falso({
+      choferes: { 1: ch(40, 10, 0, 30), 2: ch(30, 5, 0, 25) },
+      rutas: { 1: { 111: { estado_envio: '6', direccion: 'Mitre 100', localidad: 'Quilmes', cliente: 'NUME' }, 112: { estado_envio: '2' } } },
+      fichas: { 111: fichaCompleta },
+    });
+    await leerTorre(db, f, MEDIODIA);
+    expect(f.pedidos.ruta).toBe(0);                                         // nadie tenía no entregados
+    f.estado.choferes = { 1: ch(40, 10, 1, 29), 2: ch(30, 6, 0, 24) };
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    expect(f.pedidos).toMatchObject({ ruta: 1, ficha: 1 });                 // solo Lucas, solo el no entregado
+    const ne = await db.prepare('SELECT * FROM torre_ne').first();
+    expect(ne).toMatchObject({ did: '111', cid: '1', chofer: 'Lucas Roa', estado: 'No entregado', direccion: 'Mitre 100', hora: '12:03', cumple: 'si', nuevo: 1 });
+    expect(JSON.parse(ne.fotos)).toEqual(['https://files.lightdata.app/upload/12/envios/111/img_1.jpg']);
+    expect(JSON.parse(ne.obs)).toEqual(['nadie en domicilio']);
+    // En la lectura siguiente no se vuelve a pedir
+    f.estado.choferes = { 1: ch(40, 11, 1, 28), 2: ch(30, 6, 0, 24) };
+    await leerTorre(db, f, MEDIODIA + 10 * MIN);
+    expect(f.pedidos).toMatchObject({ ruta: 1, ficha: 1 });
+  });
+
+  it('los no entregados que ya estaban se repasan de a poco', async () => {
+    const choferes = {};
+    for (let i = 1; i <= 7; i++) choferes[i] = ch(20, 5, 1, 14);
+    const nombres = Object.fromEntries(Object.keys(choferes).map((i) => [i, 'Chofer ' + i]));
+    const f = falso({ choferes, nombres });
+    await leerTorre(db, f, MEDIODIA);
+    expect(f.pedidos.ruta).toBe(3);
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    expect(f.pedidos.ruta).toBe(6);
+    await leerTorre(db, f, MEDIODIA + 10 * MIN);
+    expect(f.pedidos.ruta).toBe(7);
+    await leerTorre(db, f, MEDIODIA + 15 * MIN);
+    expect(f.pedidos.ruta).toBe(7);                                         // ya están todos repasados
+  });
+
+  it('la regla de foto y observación es la del motor', () => {
+    expect(clasificar(fichaCompleta, '04/12', 'Lucas Roa').cumple).toBe('si');
+    expect(clasificar({ ...fichaCompleta, imagenes: [] }, '04/12', 'Lucas Roa')).toMatchObject({ cumple: 'no', motivo: 'falta foto' });
+    expect(clasificar({ ...fichaCompleta, Observaciones: [{ ...fichaCompleta.Observaciones[0], observacion: 'mal geolocalizado' }] }, '04/12', 'Lucas Roa').cumple).toBe('revisar');
+  });
+});
+
+describe('torre: trabajo en equipo', () => {
+  it('tomar, soltar y pasar choferes solo a gente con la torre', async () => {
+    const { torre, lu } = await conTorre();
+    expect((await torre({ action: 'torre_asignar', cids: ['1', '2'], usuario: 'beto.planet' })).ok).toBe(true);
+    expect((await lu({ action: 'torre_asignar', cids: ['2'], usuario: 'lu.planet' })).ok).toBe(true);
+    expect(await torre({ action: 'torre_asignar', cids: ['3'], usuario: 'nico.nume' })).toMatchObject({ ok: false });
+    let d = await lu({ action: 'torre_datos' });
+    expect(d.asignaciones).toEqual({ 1: 'beto.planet', 2: 'lu.planet' });
+    expect(d.equipo.map((u) => u.usuario).sort()).toEqual(['beto.planet', 'lu.planet']);
+    expect(d.equipo.find((u) => u.usuario === 'lu.planet').conectado).toBe(true);
+    await torre({ action: 'torre_asignar', cids: ['1'], usuario: '' });
+    d = await lu({ action: 'torre_datos' });
+    expect(d.asignaciones).toEqual({ 2: 'lu.planet' });
+  });
+
+  it('una alerta la ve una sola persona y al resolverla queda qué se hizo', async () => {
+    const { torre, lu } = await conTorre();
+    expect((await torre({ action: 'torre_alerta', alerta: 'parado1', que: 'tomar' })).ok).toBe(true);
+    expect(await lu({ action: 'torre_alerta', alerta: 'parado1', que: 'tomar' })).toMatchObject({ ok: false, error: 'Ya la está viendo beto.planet' });
+    expect(await lu({ action: 'torre_alerta', alerta: 'parado1', que: 'soltar' })).toMatchObject({ ok: false });
+    expect(await lu({ action: 'torre_alerta', alerta: 'parado1', que: 'resolver', accion: 'cualquiera' })).toMatchObject({ ok: false, error: 'Elegí qué se hizo' });
+    expect((await lu({ action: 'torre_alerta', alerta: 'parado1', que: 'resolver', accion: 'Falsa alarma', nota: 'sincroniza de a tandas' })).ok).toBe(true);
+    const a = (await torre({ action: 'torre_datos' })).alertas.parado1;
+    expect(a).toMatchObject({ tomada_por: 'beto.planet', resuelta_por: 'lu.planet', accion: 'Falsa alarma', nota: 'sincroniza de a tandas' });
+    expect(await torre({ action: 'torre_alerta', alerta: 'parado1', que: 'resolver', accion: 'Otro' })).toMatchObject({ ok: false });
+    expect((await torre({ action: 'torre_alerta', alerta: 'parado1', que: 'reabrir' })).ok).toBe(true);
+  });
+});

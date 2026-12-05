@@ -1,0 +1,370 @@
+// ── TORRE DE CONTROL: seguimiento de choferes en vivo ─────────────
+//
+// Un solo lector (la tarea programada del Worker, cada 5 minutos) lee
+// "En mano RUT" de Lightdata: una consulta liviana trae a todos los choferes
+// del día con sus entregados, no entregados, en camino, batería, etc. Los que
+// miran la torre en el portal NO tocan Lightdata: leen lo guardado en la base.
+//
+// Reglas acordadas para no cargar Lightdata (no quieren carga extra):
+//  - nunca más de una lectura cada 5 minutos, aunque alguien apriete "actualizar";
+//  - si Lightdata pide esperar ("exceso de solicitudes"), se espera a la próxima;
+//  - la ficha de un envío se pide solo cuando pasa a no entregado (12 como mucho
+//    por lectura) y los no entregados que ya estaban se repasan de a poco;
+//  - de 3 a 8 de la mañana no se lee; el resto del día se lee mientras haya
+//    reparto, y se corta tras 2 lecturas sin nadie en la calle (los choferes
+//    a veces reparten pasada la medianoche: la jornada termina a las 4).
+//
+// "Iniciar" y "terminar" ruta de la app no se usan para el estado: los
+// choferes los tocan sin criterio. Vale lo que entregan y lo que no.
+
+import { ok, err } from './http.js';
+import { texto } from './util.js';
+import { cookieLightdata } from './lightdata.js';
+
+const BASE = 'https://planet.lightdata.com.ar';
+const EMPRESA = 12;
+const RUTA_EN_MANO = '/modules/hdr_ruteate/enMano_rut/controlador.php';
+const RUTA_RUTEATE = '/modules/hdr_ruteate/listado/controlador.php';
+const RUTA_FICHA = '/modules/envios/alta/controlador.php';
+
+export const MIN_ENTRE_LECTURAS_MS = 5 * 60000 - 20000;   // el cron es cada 5 min: margen por si se adelanta
+const MAX_FICHAS = 12;          // fichas de no entregados por lectura
+const MAX_RUTAS = 8;            // choferes a los que se les mira la ruta por lectura
+const REPASO = 3;               // choferes con no entregados viejos que se repasan por lectura
+const PAUSA_MS = 1500;          // entre consultas a Lightdata
+const MAX_EVENTOS = 400;
+
+const ESTADOS_NE = { 6: 'No entregado', 10: 'No entregado 2da visita', 15: 'Rechazado por el comprador' };
+// Categorías de Lightdata que no son choferes (misma lista que el motor del informe de flota)
+const NO_SON_CHOFERES = [
+  'NO VINO FLEX', 'NOVISITADO MAÑANA', 'DD Deposito Deposito', 'Devoluciones Devoluciones', 'Cliente Cliente',
+  'Esperando Info', 'Siniestro Perdida / Robo', 'lightdata lightdata', 'NOVISITADO ZONA PELIGROSA',
+  'NOVISITADO COMERCIAL', 'NO VINO DIRECTO', 'Nume esperando el ok devolucion', 'Global Global',
+  'NO SALE SAIRES', 'NO SALE MMS PACK', 'Moto Moto', 'Mediodia doce 12',
+];
+export const ACCIONES_ALERTA = ['Llamé al chofer', 'Se reprogramó', 'Se reasignó a otro chofer', 'Le escribí al cliente', 'Falsa alarma', 'Otro'];
+
+// ── Fechas (Argentina, UTC-3) ──
+const AR_MS = 3 * 3600000;
+const enAR = (ms) => new Date(ms - AR_MS);
+export const horaAR = (ms) => enAR(ms).getUTCHours() + enAR(ms).getUTCMinutes() / 60;
+// La jornada de reparto termina a las 4: lo de la madrugada es del día anterior
+export const jornada = (ms) => enAR(ms - 4 * 3600000).toISOString().slice(0, 10);
+const fechaPanel = (f) => `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(2, 4)}`;   // dd/mm/aa
+const hhmm = (ms) => enAR(ms).toISOString().slice(11, 16);
+
+// ── Textos ──
+export function norm(s) {
+  return String(s == null ? '' : s).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+const limpio = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+const NO_SON = new Set(NO_SON_CHOFERES.map(norm));
+export const noEsChofer = (nombre) => NO_SON.has(norm(nombre));
+export const tipoDe = (nombre) => (/logistica|mensajeria|punto alas/.test(norm(nombre)) ? 'logistica' : 'chofer');
+const num = (d, k) => { const n = Number(d[k]); return Number.isFinite(n) ? n : 0; };
+const json = (s, d) => { if (s == null || s === '') return d; try { return JSON.parse(s) ?? d; } catch { return d; } };
+
+// ── Foto y observación del no entregado (misma regla que el control del motor) ──
+const REVISAR_SI_DICE = /geolocaliz|domicilio incorrecto|direcci[oó]n incorrecta|mal ubicad/i;
+function mismoDiaOSiguiente(fecha, ddmm) {
+  const f = String(fecha || '');
+  if (f.startsWith(ddmm)) return true;
+  const [d, m] = ddmm.split('/').map(Number);
+  const sig = new Date(Date.UTC(2026, m - 1, d) + 86400000);
+  const fd = Number(f.slice(0, 2)), fm = Number(f.slice(3, 5)), hh = Number(f.slice(11, 13));
+  return fd === sig.getUTCDate() && fm === sig.getUTCMonth() + 1 && hh < 6;
+}
+export function clasificar(det, ddmm, chofer) {
+  const cad = norm(chofer);
+  const hist = det.historial || [], obs = det.Observaciones || [], fotos = det.imagenes || [];
+  const neChofer = hist.some((h) => ESTADOS_NE[Number(h.estado)] && norm(h.quien) === cad && mismoDiaOSiguiente(h.fecha, ddmm));
+  const obsChofer = obs.filter((o) => norm(o.quien) === cad && mismoDiaOSiguiente(o.fecha, ddmm));
+  const textos = obsChofer.map((o) => limpio(o.observacion)).filter(Boolean);
+  const hayFoto = fotos.some((f) => f && f.nombre);
+  if (textos.length && hayFoto && textos.some((t) => REVISAR_SI_DICE.test(t))) return { cumple: 'revisar', motivo: 'dice mal geolocalizado / domicilio incorrecto', obs: textos.slice(-3) };
+  if (neChofer && textos.length && hayFoto) return { cumple: 'si', motivo: '', obs: textos.slice(-3) };
+  if (textos.length && hayFoto) return { cumple: 'revisar', motivo: 'el no entregado lo cargó otra persona', obs: textos.slice(-3) };
+  const falta = [['foto', hayFoto], ['observación del chofer', textos.length > 0]].filter(([, x]) => !x).map(([n]) => n);
+  return { cumple: 'no', motivo: falta.length ? 'falta ' + falta.join(' y ') : 'el no entregado no lo cargó el chofer', obs: textos.slice(-3) };
+}
+// La "url" que trae la ficha da 404: el panel arma la dirección con /envios/
+const urlFoto = (did, nombre) => `https://files.lightdata.app/upload/${EMPRESA}/envios/${encodeURIComponent(did)}/${encodeURIComponent(nombre)}`;
+
+// ── Acceso a Lightdata (se reemplaza por uno falso en las pruebas) ──
+export function fuenteLightdata(env) {
+  let cookie = null;
+  async function post(ruta, datos) {
+    const r = await fetch(BASE + ruta, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'Cookie': cookie, 'X-Requested-With': 'XMLHttpRequest' },
+      body: new URLSearchParams(datos).toString(),
+    });
+    const txt = await r.text();
+    if (r.status !== 200 || !txt) return null;
+    try { return JSON.parse(txt); } catch { return null; }
+  }
+  async function pedir(ruta, datos) {
+    if (!cookie) cookie = await cookieLightdata(env, false);
+    let r = await post(ruta, datos);
+    if (!r || r.estadoLogin === false) {   // sesión vencida: se entra de nuevo una vez
+      cookie = await cookieLightdata(env, true);
+      r = await post(ruta, datos);
+    }
+    if (!r) throw new Error('Lightdata no contestó');
+    return r;
+  }
+  return {
+    enMano: (fecha) => pedir(RUTA_EN_MANO, { operador: 'getData', fecha, empresa: String(EMPRESA), num: '1' }),
+    nombres: async () => {
+      const r = await pedir(RUTA_RUTEATE, { operador: 'contarAsignaciones', chofer: '0' });
+      return Object.fromEntries(Object.values(r.dataNueva || {}).map((d) => [String(d.didChofer), limpio(d.nombre)]));
+    },
+    ruta: (cid) => pedir(RUTA_RUTEATE, { operador: 'getOrdenesEnvioOperador', cadete: String(cid) }),
+    ficha: (did) => pedir(RUTA_FICHA, { operador: 'get', did: String(did) }),
+    pausa: () => new Promise((r) => setTimeout(r, PAUSA_MS)),
+  };
+}
+
+// ── EL LECTOR ──
+// Devuelve { leyo, motivo }. `fuente` es el acceso a Lightdata.
+// fichas: false = solo En mano RUT (lectura a pedido, que tiene que terminar rápido); los no
+// entregados nuevos quedan anotados y se buscan en la próxima lectura programada.
+export async function leerTorre(db, fuente, ahora = Date.now(), { fichas = true } = {}) {
+  const h = horaAR(ahora);
+  if (h >= 3 && h < 8) return { leyo: false, motivo: 'fuera de horario' };
+  const fecha = jornada(ahora);
+  const dia = await db.prepare('SELECT * FROM torre_dia WHERE fecha = ?').bind(fecha).first();
+  if (dia && dia.cortado) return { leyo: false, motivo: 'no queda nadie en la calle' };
+  if (dia && ahora - dia.intento < MIN_ENTRE_LECTURAS_MS) return { leyo: false, motivo: 'todavía no pasaron 5 minutos' };
+  // Se anota el intento antes de leer: si dos corridas se pisan, la segunda no lee
+  await db.prepare('INSERT INTO torre_dia (fecha, intento) VALUES (?, ?) ON CONFLICT(fecha) DO UPDATE SET intento = excluded.intento')
+    .bind(fecha, ahora).run();
+
+  const antes = dia || { choferes: '{}', nombres: '{}', revisados: '[]', pendientes: '[]', desde: 0, ultima: 0, vacias: 0 };
+  let r, segundos;
+  try {
+    const t0 = Date.now();
+    r = await fuente.enMano(fechaPanel(fecha));
+    segundos = Math.round((Date.now() - t0) / 100) / 10;
+    if (!r || r.estado === false) throw new Error('Lightdata pidió esperar (exceso de solicitudes)');
+  } catch (e) {
+    await db.prepare('UPDATE torre_dia SET mensaje = ? WHERE fecha = ?').bind('Lectura fallida: ' + texto(e.message, 150) + '. Se reintenta en 5 minutos.', fecha).run();
+    return { leyo: false, motivo: 'falló: ' + e.message };
+  }
+
+  // Nombres: de Ruteate, solo si aparece un chofer que no conocemos
+  let nombres = json(antes.nombres, {});
+  const ids = Object.keys(r.dataChofer || {}).filter((c) => c !== '0');
+  if (ids.some((c) => !nombres[c])) {
+    try { nombres = { ...nombres, ...(await fuente.nombres()) }; } catch { /* sin nombres nuevos: se muestra el número */ }
+  }
+
+  const ant = json(antes.choferes, {});
+  const choferes = {};
+  const eventos = [];
+  for (const cid of ids) {
+    const d = r.dataChofer[cid] || {};
+    const nombre = nombres[cid] || 'Chofer ' + cid;
+    if (noEsChofer(nombre)) continue;
+    const c = {
+      nombre, tipo: tipoDe(nombre),
+      asig: num(d, '50'), camino: num(d, '2'), ent: num(d, '103'), ne: num(d, '102'), pend: num(d, '93'),
+      inicio: limpio(d['19']), fin: limpio(d['20']), ordenada: limpio(d['51']),
+      gps: d['98'] == null ? null : num(d, '98'),
+      vel: d['99'] == null ? null : Math.round(num(d, '99') * 10) / 10,
+      bat: d['101'] == null ? null : Math.round(num(d, '101')),
+      envios: ((r.dataEnvios || {})[cid] || []).length,
+    };
+    const a = ant[cid];
+    if (!c.asig && !a) continue;
+    c.ultimo = (a && a.ultimo) || 0;
+    c.primer = (a && a.primer) || 0;
+    if (a) {
+      if (c.ent !== a.ent || c.ne !== a.ne || c.camino !== a.camino) c.ultimo = ahora;
+      if (!c.primer && (c.ent > a.ent || c.ne > a.ne)) c.primer = ahora;
+      if (c.ent > a.ent) eventos.push([cid, nombre, 'ent', `entregó ${c.ent - a.ent}`]);
+      if (c.ne > a.ne) eventos.push([cid, nombre, 'ne', c.ne - a.ne === 1 ? '1 no entregado' : `${c.ne - a.ne} no entregados`]);
+      if (c.inicio && !a.inicio) eventos.push([cid, nombre, 'ini', `tocó iniciar ruta en la app (${c.inicio.slice(0, 5)})`]);
+      if (c.fin && !a.fin) eventos.push([cid, nombre, 'fin', `tocó terminar ruta en la app (${c.fin.slice(0, 5)})`]);
+    }
+    choferes[cid] = c;
+  }
+
+  const lista = Object.values(choferes);
+  const enCalle = lista.some((c) => c.camino > 0);
+  const huboReparto = lista.some((c) => c.ent + c.ne > 0);
+  const vacias = enCalle ? 0 : (antes.vacias || 0) + 1;
+  const cortado = !enCalle && huboReparto && vacias >= 2 ? 1 : 0;
+
+  await db.batch([
+    db.prepare(`UPDATE torre_dia SET choferes = ?, nombres = ?, desde = ?, ultima = ?, segundos = ?, vacias = ?, cortado = ?, mensaje = ?
+                WHERE fecha = ?`)
+      .bind(JSON.stringify(choferes), JSON.stringify(nombres), antes.desde || ahora, ahora, segundos, vacias, cortado,
+        cortado ? 'No queda nadie en la calle: la torre dejó de leer por hoy.' : '', fecha),
+    ...eventos.map(([cid, nombre, tipo, txt]) =>
+      db.prepare('INSERT INTO torre_eventos (fecha, cuando, cid, nombre, tipo, texto) VALUES (?, ?, ?, ?, ?, ?)').bind(fecha, ahora, cid, nombre, tipo, txt)),
+  ]);
+
+  // ── No entregados: qué envío fue y su ficha ──
+  if (!fichas) {
+    const subio = Object.keys(choferes).filter((cid) => ant[cid] && choferes[cid].ne > ant[cid].ne);
+    const pend = [...new Set([...json(antes.pendientes, []), ...subio])];
+    await db.prepare('UPDATE torre_dia SET pendientes = ? WHERE fecha = ?').bind(JSON.stringify(pend), fecha).run();
+    return { leyo: true, choferes: lista.length, eventos: eventos.length };
+  }
+  try {
+    await buscarNoEntregados(db, fuente, { fecha, ahora, ant, choferes, antes });
+  } catch (e) {
+    await db.prepare('UPDATE torre_dia SET mensaje = ? WHERE fecha = ?').bind('No se pudieron traer fichas de no entregados: ' + texto(e.message, 120), fecha).run();
+  }
+  return { leyo: true, choferes: lista.length, eventos: eventos.length };
+}
+
+async function buscarNoEntregados(db, fuente, { fecha, ahora, ant, choferes, antes }) {
+  const subio = Object.keys(choferes).filter((cid) => ant[cid] && choferes[cid].ne > ant[cid].ne);
+  const revisados = new Set(json(antes.revisados, []));
+  const previos = json(antes.pendientes, []).filter((cid) => choferes[cid]);
+  const urgentes = [...new Set([...previos, ...subio])];
+  const repaso = Object.keys(choferes).filter((cid) => choferes[cid].ne > 0 && !revisados.has(cid) && !urgentes.includes(cid)).slice(0, REPASO);
+  const aMirar = [...urgentes, ...repaso].slice(0, MAX_RUTAS);
+  const pendientes = new Set(urgentes.slice(MAX_RUTAS));
+  if (!aMirar.length) return;
+
+  const { results } = await db.prepare('SELECT did FROM torre_ne WHERE fecha = ?').bind(fecha).all();
+  const conocidos = new Set(results.map((x) => String(x.did)));
+  const ddmm = `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`;
+  const desdeHora = antes.ultima ? hhmm(antes.ultima) : '';
+  const filas = [];
+  let fichas = 0;
+  for (const cid of aMirar) {
+    await fuente.pausa();
+    const ruta = await fuente.ruta(cid);
+    let quedaron = false;
+    for (const [did, e] of Object.entries((ruta && ruta.dataEnvios) || {})) {
+      const estado = ESTADOS_NE[Number(e.estado_envio)];
+      if (!estado || conocidos.has(String(did))) continue;
+      if (fichas >= MAX_FICHAS) { quedaron = true; break; }
+      await fuente.pausa();
+      const f = (await fuente.ficha(did)) || {};
+      fichas++;
+      conocidos.add(String(did));
+      const chofer = choferes[cid].nombre;
+      const hist = (f.historial || []).filter((x) => ESTADOS_NE[Number(x.estado)]);
+      const hNe = hist[hist.length - 1] || {};
+      const cl = clasificar(f, ddmm, chofer);
+      const hora = String(hNe.fecha || '').slice(-5);
+      const dir = limpio(e.direccion) || limpio(`${e.calle || ''} ${e.numeracion || ''}`);
+      filas.push(db.prepare(`INSERT OR IGNORE INTO torre_ne (fecha, did, cid, chofer, estado, direccion, localidad, cliente, hora, quien, lat, lon, obs, fotos, cumple, motivo, nuevo, detectado)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(fecha, String(did), cid, chofer, estado, dir, limpio(e.localidad), limpio(e.cliente), hora, limpio(hNe.quien),
+          String(hNe.ilat || ''), String(hNe.ilong || ''), JSON.stringify(cl.obs),
+          JSON.stringify((f.imagenes || []).filter((i) => i && i.nombre).slice(0, 4).map((i) => urlFoto(did, i.nombre))),
+          cl.cumple, cl.motivo, subio.includes(cid) && !!desdeHora && hora >= desdeHora ? 1 : 0, ahora));
+    }
+    if (quedaron) pendientes.add(cid); else revisados.add(cid);
+  }
+  filas.push(db.prepare('UPDATE torre_dia SET revisados = ?, pendientes = ? WHERE fecha = ?')
+    .bind(JSON.stringify([...revisados]), JSON.stringify([...pendientes]), fecha));
+  await db.batch(filas);
+}
+
+// ── ACCIONES DEL PORTAL ──
+const EN_LINEA_MS = 3 * 60000;
+
+async function equipoTorre(db) {
+  const { results } = await db.prepare(
+    "SELECT u.usuario, u.nombre, v.cuando FROM usuarios u LEFT JOIN torre_vistos v ON v.usuario = lower(u.usuario) WHERE u.torre = 1 AND u.team IN ('planet', 'secciones') ORDER BY u.nombre"
+  ).all();
+  const ahora = Date.now();
+  return results.map((u) => ({ usuario: String(u.usuario).toLowerCase(), nombre: u.nombre, conectado: !!u.cuando && ahora - u.cuando < EN_LINEA_MS }));
+}
+
+function estadoLector(dia, ahora) {
+  const h = horaAR(ahora);
+  if (h >= 3 && h < 8 && (!dia || !dia.ultima)) return 'La torre empieza a leer a las 8.';
+  if (!dia || !dia.ultima) return dia && dia.mensaje ? dia.mensaje : 'Todavía no hubo lecturas hoy.';
+  return dia.mensaje || '';
+}
+
+export async function datosTorre(db, me, p) {
+  const ahora = Date.now();
+  const fecha = /^\d{4}-\d{2}-\d{2}$/.test(String(p.fecha || '')) ? String(p.fecha) : jornada(ahora);
+  const yo = String(me.usuario).toLowerCase();
+  const [dia, ev, ne, asig, ale] = await db.batch([
+    db.prepare('SELECT * FROM torre_dia WHERE fecha = ?').bind(fecha),
+    db.prepare('SELECT * FROM (SELECT cuando, cid, nombre, tipo, texto, id FROM torre_eventos WHERE fecha = ? ORDER BY id DESC LIMIT ?) ORDER BY id').bind(fecha, MAX_EVENTOS),
+    db.prepare('SELECT * FROM torre_ne WHERE fecha = ? ORDER BY hora DESC').bind(fecha),
+    db.prepare('SELECT cid, usuario FROM torre_asignaciones'),
+    db.prepare('SELECT * FROM torre_alertas WHERE fecha = ?').bind(fecha),
+    db.prepare('INSERT INTO torre_vistos (usuario, cuando) VALUES (?, ?) ON CONFLICT(usuario) DO UPDATE SET cuando = excluded.cuando').bind(yo, ahora),
+  ]);
+  const d = dia.results[0] || null;
+  const choferes = Object.entries(json(d && d.choferes, {})).map(([id, c]) => ({ id, ...c }));
+  return ok({
+    fecha, ahora, yo,
+    ultima: d ? d.ultima : 0, desde: d ? d.desde : 0, segundos: d ? d.segundos : 0,
+    proxima: d && d.ultima && !d.cortado ? Math.max(0, d.ultima + 5 * 60000 - ahora) : null,
+    mensaje: estadoLector(d, ahora),
+    choferes,
+    eventos: ev.results,
+    ne: ne.results.map((x) => ({ ...x, obs: json(x.obs, []), fotos: json(x.fotos, []) })),
+    asignaciones: Object.fromEntries(asig.results.map((a) => [a.cid, a.usuario])),
+    alertas: Object.fromEntries(ale.results.map((a) => [a.alerta, a])),
+    equipo: await equipoTorre(db),
+    acciones: ACCIONES_ALERTA,
+  });
+}
+
+// Tomar, soltar o pasar choferes. usuario '' = soltar.
+export async function asignarTorre(db, me, p) {
+  const cids = (Array.isArray(p.cids) ? p.cids : [p.cids]).map((c) => texto(c, 20)).filter((c) => /^\d+$/.test(c)).slice(0, 300);
+  if (!cids.length) return err('Faltan los choferes');
+  const usuario = texto(p.usuario, 100).toLowerCase();
+  if (usuario && !(await equipoTorre(db)).some((u) => u.usuario === usuario)) return err('Esa persona no tiene la Torre de control');
+  const ahora = Date.now();
+  await db.batch(cids.map((cid) => (usuario
+    ? db.prepare('INSERT INTO torre_asignaciones (cid, usuario, cuando) VALUES (?, ?, ?) ON CONFLICT(cid) DO UPDATE SET usuario = excluded.usuario, cuando = excluded.cuando').bind(cid, usuario, ahora)
+    : db.prepare('DELETE FROM torre_asignaciones WHERE cid = ?').bind(cid))));
+  return ok();
+}
+
+// "Lo estoy viendo", soltar, resolver (con qué se hizo) o reabrir una alerta
+export async function alertaTorre(db, me, p) {
+  const alerta = texto(p.alerta, 120);
+  const que = String(p.que || '');
+  if (!alerta) return err('Falta la alerta');
+  const fecha = jornada(Date.now()), yo = String(me.usuario).toLowerCase(), ahora = Date.now();
+  const fila = await db.prepare('SELECT * FROM torre_alertas WHERE fecha = ? AND alerta = ?').bind(fecha, alerta).first();
+  const guardar = (campos) => {
+    const v = { tomada_por: '', tomada_en: 0, resuelta_por: '', resuelta_en: 0, accion: '', nota: '', ...(fila || {}), ...campos };
+    return db.prepare(`INSERT INTO torre_alertas (fecha, alerta, tomada_por, tomada_en, resuelta_por, resuelta_en, accion, nota) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(fecha, alerta) DO UPDATE SET tomada_por = excluded.tomada_por, tomada_en = excluded.tomada_en,
+                       resuelta_por = excluded.resuelta_por, resuelta_en = excluded.resuelta_en, accion = excluded.accion, nota = excluded.nota`)
+      .bind(fecha, alerta, v.tomada_por, v.tomada_en, v.resuelta_por, v.resuelta_en, v.accion, v.nota).run();
+  };
+  if (que === 'tomar') {
+    if (fila && fila.resuelta_por) return err('Esa alerta ya está resuelta');
+    if (fila && fila.tomada_por && fila.tomada_por !== yo) return err('Ya la está viendo ' + fila.tomada_por);
+    await guardar({ tomada_por: yo, tomada_en: ahora });
+  } else if (que === 'soltar') {
+    if (!fila || fila.tomada_por !== yo) return err('No la estás viendo vos');
+    await guardar({ tomada_por: '', tomada_en: 0 });
+  } else if (que === 'resolver') {
+    const accion = texto(p.accion, 60);
+    if (!ACCIONES_ALERTA.includes(accion)) return err('Elegí qué se hizo');
+    if (fila && fila.resuelta_por) return err('Esa alerta ya está resuelta');
+    await guardar({ tomada_por: (fila && fila.tomada_por) || yo, tomada_en: (fila && fila.tomada_en) || ahora,
+      resuelta_por: yo, resuelta_en: ahora, accion, nota: texto(p.nota, 300) });
+  } else if (que === 'reabrir') {
+    if (!fila || !fila.resuelta_por) return err('Esa alerta no está resuelta');
+    await guardar({ resuelta_por: '', resuelta_en: 0, accion: '', nota: '' });
+  } else return err('Acción de alerta no reconocida');
+  return ok();
+}
+
+// Lectura a pedido (botón del portal). Respeta los 5 minutos: si es muy pronto, no lee.
+export async function actualizarTorre(env, ctx) {
+  const tarea = leerTorre(env.DB, fuenteLightdata(env), Date.now(), { fichas: false });
+  if (ctx && ctx.ejecucion && ctx.ejecucion.waitUntil) { ctx.ejecucion.waitUntil(tarea.catch((e) => console.error('torre', e))); return ok({ lanzada: true }); }
+  return ok(await tarea);
+}

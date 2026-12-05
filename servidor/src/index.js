@@ -17,6 +17,7 @@
 import { CORS, responderJson, leerParametros, err } from './http.js';
 import { ejecutar } from './acciones.js';
 import { servirImagen } from './imagenes.js';
+import { leerTorre, fuenteLightdata } from './torre.js';
 
 export default {
   async fetch(request, env, ejecucion) {
@@ -35,5 +36,11 @@ export default {
       console.error('Error en', p.action, e);
       return responderJson(err('Error interno del servidor. Probá de nuevo en unos segundos.'));
     }
+  },
+
+  // Tarea programada (cada 5 minutos, ver wrangler.toml): el lector de la Torre de control.
+  // Él mismo decide si toca leer (horario, 5 minutos desde la última, si ya no queda nadie).
+  async scheduled(evento, env, ejecucion) {
+    ejecucion.waitUntil(leerTorre(env.DB, fuenteLightdata(env)).catch((e) => console.error('Torre de control', e)));
   },
 };

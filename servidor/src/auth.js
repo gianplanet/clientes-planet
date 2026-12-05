@@ -26,6 +26,8 @@ export const tieneCobros = (u) => soloCobros(u) || (conPermiso(u) && Number(u.co
 // Equipo 'colectas': solo ve Colectas
 export const soloColectas = (u) => !!u && u.team === 'colectas';
 export const tieneColectas = (u) => soloColectas(u) || (conPermiso(u) && Number(u.colectas) === 1);
+// Torre de control: gente de Planet o de "Solo secciones" con el permiso tildado
+export const tieneTorre = (u) => conPermiso(u) && Number(u.torre) === 1;
 // Los de un solo módulo (Cobros o Colectas) no tocan consultas, avisos ni fotos
 // Equipo 'chofer': un chofer de colectas, solo ve sus colectas del día
 export const soloChofer = (u) => !!u && u.team === 'chofer';

@@ -19,6 +19,7 @@ function abrirVistaPlanet() {
   ['admin-sep', 'metricas-btn', 'admin-clientes-btn', 'admin-btn'].forEach(id => { $(id).hidden = sesion.role !== 'admin'; });
   mostrarBotonCobros();
   mostrarBotonColectas();
+  mostrarBotonTorre();
   mostrarPantalla('screen-planet');
   acomodarIndicadores();
   if (!notasData.length) setNotas(local.leer(claveNotas()) || []);
@@ -421,6 +422,7 @@ function irA(id) {
   if (id === 'planet-metricas') cargarMetricas();
   if (id === 'planet-cobros') cargarCobros();
   if (id === 'planet-colectas') cargarColectas();
+  if (id === 'planet-torre') cargarTorre();
 }
 
 // Cobros: solo quien tiene el permiso. Si se lo sacaron estando adentro, vuelve a Consultas.
@@ -504,7 +506,7 @@ function irAPendientesDelTurno() {
 
 // "Solo secciones": la pantalla de Planet con solo Cobros y/o Colectas en el menú
 function abrirVistaSecciones() {
-  const nombres = [sesion.cobros && 'Contrareembolso', sesion.colectas && 'Colectas'].filter(Boolean);
+  const nombres = [sesion.cobros && 'Contrareembolso', sesion.colectas && 'Colectas', sesion.torre && 'Torre de control'].filter(Boolean);
   $('planet-name').textContent = sesion.nombre;
   $('planet-role').textContent = nombres.join(' · ') || 'Sin secciones';
   $('planet-avatar').textContent = (sesion.nombre || '?')[0];
@@ -512,6 +514,7 @@ function abrirVistaSecciones() {
   $('screen-planet').classList.add('solo-secciones');
   $('cobros-btn').hidden = !sesion.cobros;
   $('colectas-btn').hidden = !sesion.colectas;
+  $('torre-btn').hidden = !sesion.torre;
   mostrarPantalla('screen-planet');
-  if (sesion.cobros || sesion.colectas) irA(sesion.cobros ? 'planet-cobros' : 'planet-colectas');
+  if (sesion.cobros || sesion.colectas || sesion.torre) irA(sesion.cobros ? 'planet-cobros' : sesion.colectas ? 'planet-colectas' : 'planet-torre');
 }

@@ -18,6 +18,10 @@ id = "fea0791d86b041938d0250dfed1ea6d9"
 # Avisos al teléfono (Web Push). La clave pública la necesita el navegador para
 # suscribirse, así que no es secreta. La privada va aparte:
 #   wrangler secret put VAPID_PRIVADA --config servidor/wrangler.toml
+# Torre de control: el lector de En mano RUT corre cada 5 minutos (decide solo si toca leer)
+[triggers]
+crons = ["*/5 * * * *"]
+
 [vars]
 # Depósito (Italia 3340, San Andrés): "latitud,longitud" para el mapa y la hora de llegada de Colectas
 DEPOSITO = "-34.5534424,-58.5338053"
