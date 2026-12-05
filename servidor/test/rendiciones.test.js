@@ -36,7 +36,7 @@ describe('rendiciones', () => {
   it('suma efectivo y transferencias y descuenta el envío según la zona', async () => {
     const { cobros } = await conCobros();
     await envio({ monto: 50000, zona: 'Caba 1' });                                   // mismo: 4124
-    await envio({ monto: 30000, zona: 'Norte 1A', forma: 'transferencia' });         // cercano: 5777
+    await envio({ monto: 30000, zona: 'NORTE 1A - Z1', forma: 'transferencia' });    // cercano: 5777 (como lo manda Lightdata)
     await envio({ monto: 40000, zona: 'Sur 3', forma: 'mixto', ef: 10000, tr: 30000 }); // lejano: 7430
     await envio({ monto: 20000, forma: 'debe' });                                    // se debe: no entra
     await envio({ monto: 20000, forma: '' });                                        // sin marcar: no entra

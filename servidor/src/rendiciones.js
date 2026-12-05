@@ -33,6 +33,9 @@ const COLUMNAS_VISITA = 'v.did, v.cliente, v.tracking, v.chofer, v.zona, v.estad
 // Visitas que cuentan: con visita, y que no terminaron entregadas (esas van por cobros)
 const SQL_VISITA = "v.dia <> '' AND NOT EXISTS (SELECT 1 FROM cobros c WHERE c.did = v.did)";
 
+// Lightdata manda la zona con el sufijo de nivel ("SUR 7 - Z5"): la tabla cob_zonas la tiene sin él ("sur 7")
+export const claveZona = (z) => String(z || '').split(' - ')[0].trim().toLowerCase();
+
 const clienteValido = (v) => CLIENTES_COBRO.find((c) => c === String(v || '')) || '';
 
 // Cuánto entró de cada forma
@@ -58,7 +61,7 @@ function armar(items, visitas, { zonas, precios }) {
   const t = { envios: 0, entregados: 0, visitas: 0, efectivo: 0, transferencia: 0, transferencia_cliente: 0, costo: 0, costo_visitas: 0, neto: 0 };
   const sinTarifa = new Map();
   const tarifa = (c, cobra) => {
-    c.nivel = zonas.get(String(c.zona || '').trim().toLowerCase()) || '';
+    c.nivel = zonas.get(claveZona(c.zona)) || '';
     c.precio = cobra && c.nivel ? Math.round(precios.get(c.nivel) || 0) : 0;
     if (cobra && !c.nivel) sinTarifa.set(c.zona || '', (sinTarifa.get(c.zona || '') || 0) + 1);
   };
@@ -312,7 +315,7 @@ export async function guardarTarifa(db, me, p) {
 
 // Qué nivel de tarifa lleva una zona de Lightdata (para las que no estaban)
 export async function guardarZona(db, p) {
-  const zona = texto(p.zona, 40).toLowerCase();
+  const zona = claveZona(texto(p.zona, 40));
   const nivel = NIVELES.includes(p.nivel) ? p.nivel : '';
   if (!zona || !nivel) return err('Faltan datos');
   await db.prepare(`INSERT INTO cob_zonas (zona, nivel) VALUES (?, ?) ON CONFLICT (zona) DO UPDATE SET nivel = excluded.nivel`).bind(zona, nivel).run();
