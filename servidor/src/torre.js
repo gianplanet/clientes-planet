@@ -337,9 +337,10 @@ async function buscarNoEntregados(db, fuente, { fecha, ahora, ant, choferes, ant
 // ── ACCIONES DEL PORTAL ──
 const EN_LINEA_MS = 3 * 60000;
 
+// Las personas con la torre (los usuarios "pc-…" son máquinas, como la PC que manda los reportes)
 async function equipoTorre(db) {
   const { results } = await db.prepare(
-    "SELECT u.usuario, u.nombre, v.cuando FROM usuarios u LEFT JOIN torre_vistos v ON v.usuario = lower(u.usuario) WHERE u.torre = 1 AND u.team IN ('planet', 'secciones') ORDER BY u.nombre"
+    "SELECT u.usuario, u.nombre, v.cuando FROM usuarios u LEFT JOIN torre_vistos v ON v.usuario = lower(u.usuario) WHERE u.torre = 1 AND u.team IN ('planet', 'secciones') AND lower(u.usuario) NOT LIKE 'pc-%' ORDER BY u.nombre"
   ).all();
   const ahora = Date.now();
   return results.map((u) => ({ usuario: String(u.usuario).toLowerCase(), nombre: u.nombre, conectado: !!u.cuando && ahora - u.cuando < EN_LINEA_MS }));

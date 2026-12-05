@@ -177,6 +177,9 @@ describe('torre: trabajo en equipo', () => {
     let d = await lu({ action: 'torre_datos' });
     expect(d.asignaciones).toEqual({ 1: 'beto.planet', 2: 'lu.planet' });
     expect(d.equipo.map((u) => u.usuario).sort()).toEqual(['beto.planet', 'lu.planet']);
+    await crearUsuario('pc-planet', { team: 'planet', nombre: 'PC' });
+    await db.prepare("UPDATE usuarios SET torre = 1 WHERE usuario = 'pc-planet'").run();
+    expect((await lu({ action: 'torre_datos' })).equipo.map((u) => u.usuario)).not.toContain('pc-planet');
     expect(d.equipo.find((u) => u.usuario === 'lu.planet').conectado).toBe(true);
     await torre({ action: 'torre_asignar', cids: ['1'], usuario: '' });
     d = await lu({ action: 'torre_datos' });
