@@ -9,6 +9,7 @@
 //   cobros  → los de "solo Cobros" y la gente de Planet con el permiso (ver auth.js)
 //   colectas → los de "solo Colectas" y la gente de Planet con el permiso
 //   torre   → gente de Planet o de "Solo secciones" con el permiso de Torre de control
+//   recorridos → quien tenga Colectas o Torre de control (recorridos GPS de los choferes)
 
 import { ok, err, authErr } from './http.js';
 import { login, logout, usuarioDeSesion, esPlanet, esAdmin, tieneCobros, tieneColectas, tieneTorre, soloUnModulo, soloCobros, soloColectas, soloSecciones, soloChofer } from './auth.js';
@@ -31,6 +32,7 @@ import { traerDeLightdata } from './colectas_lightdata.js';
 import { lightdataColectas, ubicacionesLightdata } from './lightdata.js';
 import { datosTorre, asignarTorre, alertaTorre, actualizarTorre } from './torre.js';
 import { reporteTorre, colaReportes, marcarReporte } from './torre_reporte.js';
+import { recibirPuntos, recorrido } from './gps.js';
 import { miDia, marcar, guardarUbicacion, crearAcceso, quitarAcceso, accesosDeChoferes, avisarCambio, mapaChoferes } from './colectas_chofer.js';
 
 // Lo que se manda al cargar y en cada actualización: consultas + (para Planet)
@@ -153,6 +155,11 @@ const ACCIONES = {
   chf_dia: { acceso: 'chofer', fn: ({ db, env, me, p }) => miDia(db, env, me, p) },
   chf_marcar: { acceso: 'chofer', fn: ({ db, env, me, p }) => marcar(db, env, me, p) },
   chf_ubicacion: { acceso: 'chofer', fn: ({ db, me, p }) => guardarUbicacion(db, me, p) },
+  // GPS de la app de Android: puntos en tandas, y el resumen de su día
+  chf_gps: { acceso: 'chofer', fn: ({ db, me, p }) => recibirPuntos(db, me, p) },
+  chf_recorrido: { acceso: 'chofer', fn: ({ db, env, me, p }) => recorrido(db, env, me.col_chofer_id, p.fecha) },
+  // Recorrido de un chofer (oficina de Colectas y Torre de control)
+  gps_recorrido: { acceso: 'recorridos', fn: ({ db, env, p }) => recorrido(db, env, p.chofer_id, p.fecha) },
   // Completa retiro, paquetes y En planta desde el Informe de Colecta (de a pasos)
   col_lightdata: {
     acceso: 'colectas',
@@ -195,6 +202,7 @@ const PERMITIDO = {
   cobros: tieneCobros,
   colectas: tieneColectas,
   torre: tieneTorre,
+  recorridos: (u) => tieneColectas(u) || tieneTorre(u),
   chofer: soloChofer,
   avisos: (u) => !soloCobros(u) && !soloColectas(u) && !soloSecciones(u),   // clientes, Planet y choferes
 };

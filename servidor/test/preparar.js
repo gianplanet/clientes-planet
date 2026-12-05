@@ -9,7 +9,7 @@ await applyD1Migrations(env.DB, env.MIGRACIONES);
 const TABLAS = ['usuarios', 'consultas', 'mensajes', 'eventos', 'clientes', 'notas', 'sesiones', 'intentos_login',
   'cobros', 'cobros_cambios', 'cob_rendiciones', 'cob_visitas',
   'col_choferes', 'col_puntos', 'col_dias', 'col_colectas', 'col_cambios', 'col_ld_externas', 'col_ubicaciones',
-  'torre_dia', 'torre_eventos', 'torre_ne', 'torre_asignaciones', 'torre_alertas', 'torre_vistos', 'torre_reportes'];
+  'torre_dia', 'torre_eventos', 'torre_ne', 'torre_asignaciones', 'torre_alertas', 'torre_vistos', 'torre_reportes', 'gps_puntos'];
 beforeEach(async () => {
   await env.DB.batch(TABLAS.map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
 });
