@@ -32,7 +32,7 @@ function cargarTorre() {
   tcCargar();
   clearInterval(tcTimer);
   tcTimer = setInterval(() => {
-    if (!document.hidden && $('planet-torre').classList.contains('active') && tcResolviendo === null) tcCargar();
+    if (!document.hidden && $('planet-torre').classList.contains('active') && tcResolviendo === null && !_guia) tcCargar();
   }, TC_REFRESCO_MS);
   clearInterval(tcReloj);
   tcReloj = setInterval(() => { if (tcProxima != null) { tcProxima = Math.max(0, tcProxima - 1000); tcPintarReloj(); } }, 1000);
@@ -52,6 +52,8 @@ async function tcCargar() {
   if (tcVer === 'mios' && !tcD.choferes.some(c => tcAsig(c.id) === tcYo())) tcVer = 'todos';
   tcPintar();
   if (tcPanel) tcAbrir(tcPanel, true);
+  // La primera vez que entra a la torre (en este dispositivo), la guía arranca sola
+  if (!_guia && local.leer(claveGuiaTorre()) !== 1 && $('planet-torre').classList.contains('active')) setTimeout(tcGuia, 600);
 }
 
 async function tcActualizarAhora() {
@@ -523,4 +525,37 @@ async function tcGuardarNov(btn) {
   toast('✓ Novedad guardada', { desc: r.mensaje ? 'El aviso sale por WhatsApp en unos minutos.' : 'Quedó anotada en la torre.' });
   $('tc-nov-det').value = '';
   tcCargar();
+}
+
+// ── Guía de la Torre de control ──
+// Sola la primera vez que la persona entra a la torre (en ese dispositivo); el botón "?" la repite.
+const GUIA_TORRE = [
+  { titulo: 'Torre de control 🗼', texto: 'Te mostramos en un minuto cómo seguir el reparto en vivo: cómo viene cada chofer, qué alertas hay y qué hacer con cada una.' },
+  { el: () => $('tc-act'), titulo: 'Se actualiza sola',
+    texto: 'El servidor lee Lightdata cada 5 minutos. Acá ves a qué hora fue la última lectura y cuánto falta para la próxima. No hace falta recargar.' },
+  { el: () => $('tc-equipo'), titulo: 'Quién sigue a quién',
+    texto: 'Cada persona que mira la torre, cuántos choferes sigue y si está conectada. A la derecha avisa si quedaron choferes en la calle sin nadie que los siga.' },
+  { el: () => $('tc-stats'), titulo: 'Los números de lo que ves',
+    texto: 'Entregados, no entregados, en camino, efectividad y alertas de los choferes que tenés en pantalla.' },
+  { antes: () => tcIrTab('seg'), el: () => document.querySelector('#tc-cuerpo .tc-ctrl'), titulo: 'Tus choferes',
+    texto: '“Mis choferes” muestra solo los que seguís. “Sin asignar” y “Todos”, el resto. Los filtros eligen una zona, choferes o logísticas, o los que están sin movimiento.' },
+  { antes: () => tcIrTab('seg'), el: () => document.querySelector('#tc-cuerpo .tc-grupo'), titulo: 'Por zona',
+    texto: 'Los choferes van agrupados por zona, con su efectividad. Con “Tomar los N libres” te quedás con toda la zona.' },
+  { antes: () => tcIrTab('seg'), el: () => document.querySelector('#tc-cuerpo .tc-fila'), titulo: 'Cada chofer',
+    texto: 'Avance, no entregados, efectividad, hace cuánto se movió, batería y estado. El estado sale de lo que entrega, no de “iniciar” o “terminar” de la app. Tocalo para ver su detalle, o “Tomar” para seguirlo vos.' },
+  { antes: () => tcIrTab('ale'), el: () => document.querySelector('#tc-cuerpo .tc-ctrl'), titulo: 'Alertas',
+    texto: 'Chofer parado, no entregado sin foto u observación, batería baja, novedades y choferes que terminaron. Tocá “Lo estoy viendo” para que nadie más lo llame, y “Resolver” anotando qué hiciste.' },
+  { antes: () => tcIrTab('ne'), el: () => document.querySelector('#tc-cuerpo .tc-ctrl'), titulo: 'No entregados',
+    texto: 'Cada no entregado con la observación del chofer, sus fotos y el punto donde marcó la visita. Si le falta algo, reclamáselo hoy, mientras todavía lo puede cargar.' },
+  { antes: () => tcIrTab('nov'), el: () => document.querySelector('.tc-nov-form') || $('tc-cuerpo'), titulo: 'Novedades',
+    texto: '¿Se le rompió el auto? Cargalo acá. Con la casilla tildada, el grupo de reprogramadores recibe al toque la lista de paquetes que le quedan. Para probar, destildala.' },
+  { antes: () => tcIrTab('res'), el: () => document.querySelector('#tc-cuerpo .tc-res-cab') || $('tc-tabs'), titulo: 'Resumen del día',
+    texto: 'Cuando termina el reparto, la torre pasa sola acá: cómo fue el día por zona y por chofer. “Copiar para WhatsApp” lo deja listo para pegar en un grupo. Con el selector de la derecha ves días anteriores.' },
+  { antes: () => tcIrTab('seg'), el: () => $('tc-guia-btn'), titulo: '¡Listo!',
+    texto: 'Cuando un chofer termina, te aparece una alerta azul para mandarle su reporte por WhatsApp. Si querés ver esta guía de nuevo, tocá este botón.' },
+];
+const claveGuiaTorre = () => 'planet_guia_torre_' + (sesion ? sesion.usuario : '');
+function tcGuia() {
+  tcCerrar();
+  iniciarGuia(GUIA_TORRE, claveGuiaTorre());
 }

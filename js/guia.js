@@ -1,5 +1,7 @@
 // ═══ GUÍA PARA CLIENTES NUEVOS ═══
 // Se muestra sola la primera vez que el cliente entra (en ese dispositivo). El botón "?" la repite.
+// iniciarGuia(pasos, clave) sirve para otras guías (la de la Torre de control usa la suya).
+// Un paso puede traer `antes`: lo que hay que hacer antes de señalar (por ejemplo, cambiar de pestaña).
 const GUIA_CLIENTE = [
   { titulo: '¡Hola! 👋', texto: 'Te mostramos en un minuto cómo funciona el Portal de Clientes de Planet.' },
   { el: () => $('client-stats'), titulo: 'Tus consultas',
@@ -22,9 +24,9 @@ function claveGuia() { return 'planet_guia_' + (sesion ? sesion.usuario : ''); }
 function guiaVista() { return local.leer(claveGuia()) === 1; }
 function visible(el) { return !!(el && el.getClientRects().length && el.offsetWidth); }
 
-function iniciarGuia() {
+function iniciarGuia(lista = GUIA_CLIENTE, clave = claveGuia()) {
   if (_guia || !sesion) return;
-  const pasos = GUIA_CLIENTE.filter(p => !p.el || visible(p.el()));
+  const pasos = lista.filter(p => !p.el || p.antes || visible(p.el()));
   const root = document.createElement('div');
   root.className = 'guia';
   root.setAttribute('role', 'dialog');
@@ -32,7 +34,7 @@ function iniciarGuia() {
   root.setAttribute('aria-label', 'Guía del portal');
   root.innerHTML = '<div class="guia-foco sin-objetivo"></div><div class="guia-card" aria-live="polite"></div>';
   document.body.appendChild(root);
-  _guia = { root, pasos, i: 0 };
+  _guia = { root, pasos, i: 0, clave };
   anim(root, { opacity: [0, 1] }, { duracion: 250, mantener: false });
   root.addEventListener('keydown', guiaTeclas);
   window.addEventListener('resize', ubicarGuia);
@@ -50,6 +52,7 @@ function pasoGuia(i) {
   const adelante = i >= g.i;
   g.i = i;
   const p = g.pasos[i], ultimo = i === g.pasos.length - 1;
+  if (p.antes) p.antes();
   const obj = p.el && p.el();
   if (obj) obj.scrollIntoView({ block: 'center', behavior: 'auto' });
   const card = g.root.querySelector('.guia-card');
@@ -92,7 +95,8 @@ function cerrarGuia() {
   const g = _guia;
   if (!g) return;
   _guia = null;
-  local.guardar(claveGuia(), 1);
+  local.guardar(g.clave, 1);
+  if (g.alCerrar) g.alCerrar();
   window.removeEventListener('resize', ubicarGuia);
   anim(g.root, { opacity: [1, 0] }, { duracion: 200, mantener: false, fill: 'forwards' }).then(() => g.root.remove());
 }

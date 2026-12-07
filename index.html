@@ -306,6 +306,9 @@
         <!-- Planet sub: Torre de control (solo quien tiene el permiso; se arma en js/torre.js) -->
         <div class="planet-sub" id="planet-torre">
           <div class="tc-cab"><h3 class="tc-titulo">Torre de control</h3><span class="tc-vivo">En vivo</span><span class="tc-act" id="tc-act"></span>
+            <button class="icon-btn" id="tc-guia-btn" onclick="tcGuia()" title="Cómo funciona la Torre de control" aria-label="Cómo funciona la Torre de control">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 015.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+            </button>
             <button class="icon-btn" onclick="tcActualizarAhora()" title="Pedir una lectura nueva (respeta los 5 minutos)" aria-label="Pedir una lectura nueva">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
             </button></div>
@@ -603,12 +606,12 @@
 <script src="js/cobros.js?v=28"></script>
 <script src="js/rendiciones.js?v=4"></script>
 <script src="js/colectas.js?v=11"></script>
-<script src="js/torre.js?v=6"></script>
+<script src="js/torre.js?v=7"></script>
 <script src="js/chofer.js?v=5"></script>
 <script src="js/app-chofer.js?v=2"></script>
 <script src="js/rutas.js?v=6"></script>
 <script src="js/notas.js?v=13"></script>
-<script src="js/guia.js?v=13"></script>
+<script src="js/guia.js?v=14"></script>
 <script src="js/admin.js?v=21"></script>
 <script src="js/avisos.js?v=17"></script>
 <script src="js/inicio.js?v=13"></script>
