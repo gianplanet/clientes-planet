@@ -22,7 +22,7 @@ async function renAbrir() {
     renTarifas = t;
     $('ren-cliente').innerHTML = t.clientes.map(c => `<option value="${esc(c)}">${esc(cobNombre(c))}</option>`).join('');
   }
-  if (!$('ren-desde').value) return renAtajo('semana');
+  if (!$('ren-desde').value) return renAtajo('ayer');
   renCargar();
 }
 
@@ -50,6 +50,7 @@ async function renCargar(id) {
   const p = id ? { action: 'rendicion', id }
     : { action: 'rendicion', cliente: $('ren-cliente').value, desde: $('ren-desde').value, hasta: $('ren-hasta').value };
   if (!id && (!p.desde || !p.hasta)) return;
+  if (!id) $('ren-aclara').textContent = cobTextoEntregas(p.desde, p.hasta);
   renEstado('Cargando…');
   const r = await api(p);
   if (!r.ok) return renEstado(r.error || 'No se pudo cargar', true);
@@ -253,7 +254,7 @@ function renExcel() {
   const titulo = (txt, e) => unir(fila([{ v: txt, e }, ...Array(C - 1).fill({ e })]), 0, C - 1);
   const total = (txt, monto) => unir(fila([{ v: txt, e: 'total' }, ...Array(5).fill({ e: 'total' }), { v: monto, e: 'totalPlata' }]), 0, 5);
 
-  titulo(`Rendición ${cobNombre(cliente)} · del ${cobDiaTexto(desde)} al ${cobDiaTexto(hasta)}`, 'titulo');
+  titulo(`Rendición ${cobNombre(cliente)} · ${cobTextoEntregas(desde, hasta)}`, 'titulo');
   unir(fila([{ v: `${hecha ? 'Rendida el ' + textoFecha(new Date(hecha.hecha_en)) : 'Borrador (todavía sin rendir)'} · Descargado el ${ahoraTexto()} por ${sesion.nombre} · Precios sin IVA`, e: 'sub' }]), 0, C - 1);
   fila([]);
   fila(['Entregado', 'Tracking', 'Destinatario', 'Zona', 'Cobrado', 'Forma', 'Envío'].map(v => ({ v, e: 'encabezado' })));

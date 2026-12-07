@@ -1508,3 +1508,5 @@ body {
   .tc-kv { grid-template-columns: 120px 1fr; }
 }
 .cob-excel-cancelar { background: transparent; color: var(--text-secondary); border: 1px solid currentColor; }
+
+.cob-aclara { flex-basis: 100%; font-size: 13px; font-weight: 600; color: var(--text-secondary); }

@@ -29,6 +29,15 @@ const cobHoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America
 const cobDiaDeMs = ms => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
 const cobPlata = n => '$' + Math.round(n || 0).toLocaleString('es-AR');
 const cobDiaTexto = d => d ? d.split('-').reverse().join('/') : '';
+// La plata de las entregas de un día se cobra al día siguiente: se dice siempre,
+// para no confundir "lo entregado el 01/12" con "la plata que entró el 01/12"
+const cobDiaSiguiente = d => new Date(Date.parse(d + 'T12:00:00Z') + 864e5).toISOString().slice(0, 10);
+function cobTextoEntregas(desde, hasta) {
+  const corto = d => cobDiaTexto(d).slice(0, 5);
+  return desde === hasta
+    ? `Entregas del ${corto(desde)} · la plata se cobra el ${corto(cobDiaSiguiente(desde))}`
+    : `Entregas del ${corto(desde)} al ${corto(hasta)} · la plata se cobra del ${corto(cobDiaSiguiente(desde))} al ${corto(cobDiaSiguiente(hasta))}`;
+}
 const cobDiaCorto = d => cobDiaTexto(d).slice(0, 5);
 const cobVariosDias = () => cobDesde !== cobHasta;
 const cobPlural = (n, s, p) => `${n} ${n === 1 ? s : (p || s + 's')}`;
@@ -203,6 +212,7 @@ function cobPorChofer(lista) {
 
 // ── PINTAR ──
 function pintarCobros() {
+  if ($('cob-aclara') && cobDesde) $('cob-aclara').textContent = cobTextoEntregas(cobDesde, cobHasta);
   const lista = cobVisibles();
   const pendientes = cobFiltrar(cobPendientes);
   const despues = cobFiltrar(cobCobradosDespues);
@@ -463,7 +473,7 @@ function cobDescargarExcel(cliente, modo) {
   const despues = paraCobrar ? [] : cobFiltrar(cobCobradosDespues, cliente, false);
   const corto = todos ? (paraCobrar ? 'Todos' : 'Todos marcados') : cobNombreCorto(cliente);
   if (!lista.length && !pendientes.length && !despues.length) return toast(`No hay cobros de ${corto} para descargar en esas fechas`);
-  const rango = cobVariosDias() ? `del ${cobDiaTexto(cobDesde)} al ${cobDiaTexto(cobHasta)}` : `del ${cobDiaTexto(cobDesde)}`;
+  const rango = '· ' + cobTextoEntregas(cobDesde, cobHasta);
   const C = 7;                                   // columnas: A..G
   const filas = [], combinar = [];
   const fila = celdas => { filas.push(celdas); return filas.length; };

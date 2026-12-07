@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="Planet">
 <link rel="apple-touch-icon" href="logo.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap">
-<link rel="stylesheet" href="css/portal.css?v=42">
+<link rel="stylesheet" href="css/portal.css?v=43">
 </head>
 <body>
 
@@ -260,6 +260,7 @@
               <label>Entregados del <input type="date" id="cob-desde" onchange="cobCambiarFechas()"></label>
               <label>al <input type="date" id="cob-hasta" onchange="cobCambiarFechas()"></label>
             </div>
+            <div class="cob-aclara" id="cob-aclara"></div>
             <div class="cob-atajos">
               <button class="btn-chico" onclick="cobAtajo('hoy')">Hoy</button>
               <button class="btn-chico" onclick="cobAtajo('ayer')">Ayer</button>
@@ -291,6 +292,7 @@
                 <label>Entregados del <input type="date" id="ren-desde" onchange="renCargar()"></label>
                 <label>al <input type="date" id="ren-hasta" onchange="renCargar()"></label>
               </div>
+              <div class="cob-aclara" id="ren-aclara"></div>
               <div class="cob-atajos">
                 <button class="btn-chico" onclick="renAtajo('ayer')">Ayer</button>
                 <button class="btn-chico" onclick="renAtajo('semana')">Semana pasada</button>
@@ -603,8 +605,8 @@
 <script src="js/planet.js?v=21"></script>
 <script src="js/metricas.js?v=14"></script>
 <script src="js/xlsx.js?v=16"></script>
-<script src="js/cobros.js?v=28"></script>
-<script src="js/rendiciones.js?v=4"></script>
+<script src="js/cobros.js?v=29"></script>
+<script src="js/rendiciones.js?v=5"></script>
 <script src="js/colectas.js?v=11"></script>
 <script src="js/torre.js?v=7"></script>
 <script src="js/chofer.js?v=5"></script>
