@@ -253,6 +253,9 @@
           <div class="col-tabs" role="tablist">
             <button class="col-tab on" data-v="cobros" onclick="cobVista('cobros')">Contrareembolso</button>
             <button class="col-tab" data-v="rend" onclick="cobVista('rend')">Rendiciones</button>
+            <button class="icon-btn cob-guia-btn" id="cob-guia-btn" onclick="cobGuia()" title="Cómo funciona Contrareembolso" aria-label="Cómo funciona Contrareembolso">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 015.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+            </button>
           </div>
           <div class="col-vista on" id="cob-v-cobros">
           <div class="met-controles cob-controles">
@@ -606,7 +609,7 @@
 <script src="js/metricas.js?v=14"></script>
 <script src="js/xlsx.js?v=16"></script>
 <script src="js/cobros.js?v=29"></script>
-<script src="js/rendiciones.js?v=5"></script>
+<script src="js/rendiciones.js?v=6"></script>
 <script src="js/colectas.js?v=11"></script>
 <script src="js/torre.js?v=8"></script>
 <script src="js/chofer.js?v=5"></script>

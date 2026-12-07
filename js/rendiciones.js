@@ -287,3 +287,28 @@ function renExcel() {
   descargarArchivo(blob, `Rendicion ${cobNombreCorto(cliente)} ${desde} al ${hasta}.xlsx`);
   toast('✓ Excel de la rendición descargado');
 }
+
+// ═══ GUÍA DE CONTRAREEMBOLSO Y RENDICIONES ═══ (el botón "?" de las pestañas; motor en js/guia.js)
+const GUIA_COBROS = [
+  { antes: () => cobVista('cobros'), titulo: 'Contrareembolso 💵',
+    texto: 'Te mostramos en un minuto cómo controlar la plata que cobran los choferes y cómo rendírsela a cada cliente.' },
+  { antes: () => cobVista('cobros'), el: () => document.querySelector('#cob-v-cobros .cob-fechas'), titulo: 'Las fechas',
+    texto: 'Se elige el día de ENTREGA. La plata de las entregas de un día se cobra al día siguiente: si hoy cobrás, elegí “Ayer”. La línea de abajo te lo recuerda.' },
+  { antes: () => cobVista('cobros'), el: () => $('cob-traer'), titulo: 'Buscar en Lightdata',
+    texto: 'Trae las entregas nuevas. Solo entran las Entregado y Entregado 2ª visita de HAPPE, ALAMIA y BigOutlet.' },
+  { antes: () => cobVista('cobros'), el: () => $('cob-resumen'), titulo: 'Resumen',
+    texto: 'Efectivo, transferencias, lo que se debe y lo que falta marcar en esas fechas.' },
+  { antes: () => cobVista('cobros'), el: () => document.querySelector('#cob-contenido .cob-chofer') || $('cob-contenido'), titulo: 'Cada chofer',
+    texto: 'Sus entregas, con lo pendiente de días anteriores en rojo. En cada envío marcás efectivo, transferencia, mixto o debe. Si es transferencia, elegís si fue a Planet o al vendedor y podés subir la foto del comprobante.' },
+  { antes: () => cobVista('cobros'), el: () => $('cob-excels'), titulo: 'Excel',
+    texto: '“Excel Todos” pregunta: lo que falta cobrar (la planilla para los choferes, con firma) o todo lo marcado (para controlar, cada envío una vez). También hay uno por cliente.' },
+  { antes: () => cobVista('rend'), el: () => document.querySelector('#cob-v-rend .cob-controles'), titulo: 'Rendiciones',
+    texto: 'Cuánto le rendís a cada cliente. Elegís el cliente y los días de entrega: ves el efectivo, las transferencias, lo que se le cobra por envío (sin IVA) y el neto.' },
+  { antes: () => cobVista('rend'), el: () => $('ren-contenido'), titulo: 'Envíos que se le cobran',
+    texto: 'Los entregados y los no entregados con visita (la primera, una sola vez). “No visitado”, lo del depósito y “A retirar” no se cobran. Con “No cobrar” sacás uno a mano.' },
+  { antes: () => cobVista('rend'), el: () => document.querySelector('#ren-contenido .ren-rendir') || $('ren-contenido'), titulo: 'Marcar rendido',
+    texto: 'Cierra la rendición: esos envíos no vuelven a aparecer. Lo de días anteriores sin rendir aparece en un aviso aparte y no suma.' },
+  { antes: () => cobVista('cobros'), el: () => $('cob-guia-btn'), titulo: '¡Listo!',
+    texto: 'Si querés ver esta guía de nuevo, tocá este botón.' },
+];
+function cobGuia() { iniciarGuia(GUIA_COBROS, 'planet_guia_cobros_' + (sesion ? sesion.usuario : '')); }
