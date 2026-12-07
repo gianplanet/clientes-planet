@@ -14,6 +14,7 @@ const COB_RETRAER_MS = 3 * 60000;      // no volver a preguntarle a Lightdata m�
 const COB_MAX_TANDAS = 60;
 
 let cobDesde = '', cobHasta = '';
+let cobPreguntaExcel = false;          // el botón "Excel Todos" muestra sus dos opciones
 let cobDatos = [];                     // entregados en el rango
 let cobPendientes = [];                // de días anteriores, sin marcar o deben
 let cobCobradosDespues = [];           // de días anteriores, pagados dentro del rango
@@ -223,9 +224,15 @@ function pintarCobros() {
     `<button class="client-chip${c === cobCliente ? ' active' : ''}" onclick="cobElegirCliente(${jsArg(c)})">${esc(c === 'Todos' ? c : cobNombre(c))} <span class="cnt">${cuenta(c)}</span></button>`).join('');
   // "Todos" (la planilla del día para el que cobra, con firma) y uno por cliente.
   // No dependen del filtro de arriba.
-  $('cob-excels').innerHTML = ['Todos', ...cobClientes].map(c => `<button class="btn-send cob-excel" onclick="cobDescargarExcel(${jsArg(c)})">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
-      Excel ${esc(cobNombreCorto(c))}</button>`).join('');
+  // "Todos" pregunta antes: lo que falta cobrar (para los choferes) o todo lo marcado (para controlar)
+  const icono = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>';
+  $('cob-excels').innerHTML = cobPreguntaExcel
+    ? `<span class="cob-excel-pregunta">Excel de todos:</span>
+       <button class="btn-send cob-excel" onclick="cobDescargarExcel('Todos', 'cobrar')">${icono} Lo que falta cobrar</button>
+       <button class="btn-send cob-excel" onclick="cobDescargarExcel('Todos', 'marcados')">${icono} Todo lo marcado</button>
+       <button class="btn-send cob-excel cob-excel-cancelar" onclick="cobPreguntaExcel = false; pintarCobros()">Cancelar</button>`
+    : ['Todos', ...cobClientes].map(c => `<button class="btn-send cob-excel" onclick="${c === 'Todos' ? 'cobPreguntaExcel = true; pintarCobros()' : `cobDescargarExcel(${jsArg(c)})`}">
+      ${icono} Excel ${esc(cobNombreCorto(c))}</button>`).join('');
 
   let html = '';
   // Los pendientes de días anteriores van dentro del chofer que los debe (primero,
@@ -444,14 +451,17 @@ async function cobMarcar(did, forma, ef, tr) {
 // Uno por cliente: todo lo de ese cliente en las fechas elegidas (sin la búsqueda de la pantalla).
 // Con 'Todos': los clientes juntos, para el que cobra a los choferes. Lo sin marcar
 // queda en blanco para anotarlo a mano y cada chofer tiene su lugar para firmar.
-function cobDescargarExcel(cliente) {
+function cobDescargarExcel(cliente, modo) {
   const todos = cliente === 'Todos';
-  // En "Todos" (la planilla para cobrarles a los choferes) va solo lo que falta
-  // cobrar: lo ya pagado no aparece
-  const lista = cobFiltrar(cobDatos, cliente, false).filter(c => !todos || !cobPagado(c));
+  // "Todos · lo que falta cobrar" es la planilla para cobrarles a los choferes:
+  // lo ya pagado no aparece y cada chofer firma. "Todos · todo lo marcado" es para
+  // controlar: cada envío una vez, en su día de entrega, como los Excel por cliente.
+  const paraCobrar = todos && modo !== 'marcados';
+  if (todos) { cobPreguntaExcel = false; pintarCobros(); }
+  const lista = cobFiltrar(cobDatos, cliente, false).filter(c => !paraCobrar || !cobPagado(c));
   const pendientes = cobFiltrar(cobPendientes, cliente, false);
-  const despues = todos ? [] : cobFiltrar(cobCobradosDespues, cliente, false);
-  const corto = todos ? 'Todos' : cobNombreCorto(cliente);
+  const despues = paraCobrar ? [] : cobFiltrar(cobCobradosDespues, cliente, false);
+  const corto = todos ? (paraCobrar ? 'Todos' : 'Todos marcados') : cobNombreCorto(cliente);
   if (!lista.length && !pendientes.length && !despues.length) return toast(`No hay cobros de ${corto} para descargar en esas fechas`);
   const rango = cobVariosDias() ? `del ${cobDiaTexto(cobDesde)} al ${cobDiaTexto(cobHasta)}` : `del ${cobDiaTexto(cobDesde)}`;
   const C = 7;                                   // columnas: A..G
@@ -507,17 +517,17 @@ function cobDescargarExcel(cliente) {
         fila([
           { v: c.entregado || cobDiaTexto(c.dia), e: 'celda' }, { v: cobNombre(c.cliente), e: 'celda' }, { v: c.tracking, e: 'celda' },
           { v: c.destinatario, e: 'ajustar' }, { v: c.direccion, e: 'ajustar' }, { v: c.monto, e: 'plata' },
-          { v: todos && !c.forma ? '' : cobTextoForma(c), e: 'ajustar' },
+          { v: paraCobrar && !c.forma ? '' : cobTextoForma(c), e: 'ajustar' },
         ]);
       }
-      if (todos && conSubtotales) {
+      if (paraCobrar && conSubtotales) {
         total('Total a cobrar', t.total);
         if (t.efectivo || t.transferencia) subtotales(t);
         vacia();
         firma();
       } else if (conSubtotales) subtotales(t); else total('Total', t.total);
       vacia();
-      if (todos) vacia();
+      if (paraCobrar) vacia();
     });
   };
 
@@ -532,7 +542,7 @@ function cobDescargarExcel(cliente) {
     }
     const tg = cobTotales(lista);
     total(`Total a cobrar (${cobPlural(tg.n, 'entrega')})`, tg.total);
-    if (pendientes.length) {
+    if (paraCobrar && pendientes.length) {
       const tp = cobTotales(pendientes);
       total(`Pendientes de días anteriores (${cobPlural(tp.n, 'envío')})`, tp.total);
       total('Total con pendientes', tg.total + tp.total);
@@ -543,22 +553,22 @@ function cobDescargarExcel(cliente) {
   // En "Todos" los pendientes van dentro del bloque de su chofer (primero, por
   // ser más viejos), así cada chofer rinde y firma todo junto
   const marcarPendiente = c => ({ ...c, entregado: `${c.entregado || cobDiaTexto(c.dia)} · pendiente` });
-  bloques(cobPorChofer(todos ? [...pendientes.map(marcarPendiente), ...lista] : lista), true);
+  bloques(cobPorChofer(paraCobrar ? [...pendientes.map(marcarPendiente), ...lista] : lista), true);
   const t = cobTotales(lista);
   titulo(`TOTAL ${cobVariosDias() ? 'DE LAS FECHAS' : 'DEL DÍA'} (por día de entrega)`, 'grupo');
-  if (!todos || t.nEfectivo) total(`Efectivo (${t.nEfectivo})`, t.efectivo);
-  if (!todos || t.nTransferencia) total(`Transferencia (${t.nTransferencia})`, t.transferencia);
+  if (!paraCobrar || t.nEfectivo) total(`Efectivo (${t.nEfectivo})`, t.efectivo);
+  if (!paraCobrar || t.nTransferencia) total(`Transferencia (${t.nTransferencia})`, t.transferencia);
   if (t.nDebe) total(`Debe (${t.nDebe})`, t.debe);
   if (t.nSinMarcar) total(`Sin marcar (${t.nSinMarcar})`, t.sinMarcar);
   total(`Total a cobrar (${t.n})`, t.total);
-  if (todos && pendientes.length) {
+  if (paraCobrar && pendientes.length) {
     const tp = cobTotales(pendientes);
     total(`Pendientes de días anteriores (${tp.n})`, tp.total);
     total(`Total con pendientes (${t.n + tp.n})`, t.total + tp.total);
   }
   vacia();
 
-  if (pendientes.length && !todos) {
+  if (pendientes.length && !paraCobrar) {
     const tp = cobTotales(pendientes);
     titulo(`PENDIENTES DE DÍAS ANTERIORES — ${cobPlural(tp.n, 'envío')}`, 'titulo');
     nota('Entregados antes y todavía sin cobrar (deben o sin marcar). No suman en los totales de arriba: cuentan en su día de entrega.');
@@ -579,5 +589,5 @@ function cobDescargarExcel(cliente) {
   const blob = crearXlsx({ nombre: `Contrareembolso ${corto}`, anchos: [17, 17, 15, 24, 44, 13, 17], filas, combinar, horizontal: true, cortes });
   const nombre = `Contrareembolso ${corto} ${cobDesde}${cobVariosDias() ? ' al ' + cobHasta : ''}.xlsx`;
   descargarArchivo(blob, nombre);
-  toast(todos ? '✓ Excel de todos los clientes descargado' : `✓ Excel de ${corto} descargado`);
+  toast(todos ? `✓ Excel de todos los clientes (${paraCobrar ? 'lo que falta cobrar' : 'todo lo marcado'}) descargado` : `✓ Excel de ${corto} descargado`);
 }
