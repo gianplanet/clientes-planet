@@ -83,13 +83,14 @@ describe('rendiciones', () => {
     expect((await pedir(cobros)).items).toHaveLength(2);
   });
 
-  it('lo cobrado tarde de días anteriores entra solo, y lo de antes del corte no', async () => {
+  it('lo de días anteriores sin rendir no suma: se avisa aparte (y lo de antes del corte ni eso)', async () => {
     const { cobros } = await conCobros();
     await envio({ dia: '2026-11-30', monto: 10000 });     // antes del rango, cobrado y sin rendir
     await envio({ dia: '2026-11-20', monto: 10000 });     // antes del corte (COBROS_DESDE)
     const r = await pedir(cobros);
-    expect(r.items.map((x) => x.dia)).toEqual(['2026-11-30']);
-    expect(r.items[0].tarde).toBe(true);
+    expect(r.items).toEqual([]);
+    expect(r.totales.efectivo).toBe(0);
+    expect(r.antes).toMatchObject({ envios: 1, efectivo: 10000, desde: '2026-11-30' });
   });
 
   it('una zona sin tarifa avisa y no deja rendir hasta asignarle nivel', async () => {

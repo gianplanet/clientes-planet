@@ -110,6 +110,13 @@ function renPintar() {
         ${z.zona ? `<select onchange="renGuardarZona(${jsArg(z.zona)}, this.value)"><option value="">Elegir…</option>
           ${Object.entries(REN_NIVELES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>` : ''}</div>`).join('')}</div>`;
   }
+  const a = r.antes;
+  if (!hecha && a && (a.envios || a.visitas)) {
+    const partes = [a.envios ? `${cobPlural(a.envios, 'entrega cobrada', 'entregas cobradas')} (efectivo ${cobPlata(a.efectivo)}${a.transferencia ? `, transferencias ${cobPlata(a.transferencia)}` : ''})` : '',
+      a.visitas ? cobPlural(a.visitas, 'visita sin entregar', 'visitas sin entregar') : ''].filter(Boolean).join(' y ');
+    html += `<div class="ren-aviso">De días anteriores${a.desde ? ` (desde el ${cobDiaTexto(a.desde)})` : ''} quedan sin rendir ${partes}.
+      No suman acá: se rinden eligiendo esos días.</div>`;
+  }
   if (r.sinCobrar && r.sinCobrar.length) {
     const falta = r.sinCobrar.reduce((s, c) => s + c.monto, 0);
     html += `<div class="ren-aviso">${cobPlural(r.sinCobrar.length, 'envío')} de esas fechas todavía sin cobrar (${cobPlata(falta)}):

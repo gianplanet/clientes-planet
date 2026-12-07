@@ -192,14 +192,23 @@ export async function verRendicion(db, env, p) {
     db.prepare(`SELECT ${COLUMNAS_VISITA} FROM cob_visitas v WHERE v.cliente = ? AND v.dia >= ? AND v.dia <= ? AND v.rendicion_id = 0 AND ${SQL_VISITA}
                 ORDER BY v.dia, v.fecha`).bind(cliente, desdeCorte, r.hasta),
   ]);
-  const items = [...tarde.results.map((c) => ({ ...c, tarde: true })), ...enRango.results];
-  const vis = visitas.results.map((v) => (v.dia < r.desde ? { ...v, tarde: true } : v));
+  // Solo cuenta lo de los días elegidos (cada envío en su día de entrega o de visita).
+  // Lo de días anteriores sin rendir se avisa aparte y se rinde eligiendo esos días.
+  const items = enRango.results;
+  const vis = visitas.results.filter((v) => v.dia >= r.desde);
+  const visAntes = visitas.results.filter((v) => v.dia < r.desde && !v.no_cobrar);
+  const antes = { envios: tarde.results.length, visitas: visAntes.length, efectivo: 0, transferencia: 0, desde: '' };
+  for (const c of tarde.results) {
+    const ef = c.forma === 'efectivo' ? c.monto : c.forma === 'mixto' ? c.pago_efectivo : 0;
+    antes.efectivo += ef; antes.transferencia += c.forma === 'transferencia' ? c.monto : c.forma === 'mixto' ? c.pago_transferencia : 0;
+  }
+  antes.desde = [...tarde.results, ...visAntes].map((x) => x.dia).sort()[0] || '';
   await completarZonas(db, env, cliente, items);
   const { totales, sinTarifa } = armar(items, vis, await tablas(db, cliente));
   const anteriores = await db.prepare(`SELECT r.*, COALESCE(u.nombre, r.hecha_por) AS hecha_nombre FROM cob_rendiciones r
       LEFT JOIN usuarios u ON lower(u.usuario) = lower(r.hecha_por) WHERE r.cliente = ? ORDER BY r.id DESC LIMIT 20`).bind(cliente).all();
   return ok({
-    cliente, desde: r.desde, hasta: r.hasta, items, visitas: vis, totales, sinTarifa,
+    cliente, desde: r.desde, hasta: r.hasta, items, visitas: vis, totales, sinTarifa, antes,
     sinCobrar: sinCobrar.results.map((c) => ({ did: c.did, tracking: c.tracking, chofer: c.chofer, dia: c.dia, monto: c.monto, forma: c.forma })),
     anteriores: anteriores.results,
   });
