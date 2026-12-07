@@ -125,7 +125,10 @@ export async function reporteTorre(db, env, me, p) {
   }
   const datos = await armarDatos(db, fecha, cid);
   if (!datos) return err('Ese chofer no está en la torre hoy');
-  if (que === 'ver') return ok({ html: htmlReporte(datos, logoDe(env)), datos, estado: actual ? actual.estado : '' });
+  if (que === 'ver') {
+    const whatsapp = await db.prepare('SELECT telefono, enviar, origen, cargo, cuando FROM torre_telefonos WHERE cid = ?').bind(cid).first();
+    return ok({ html: htmlReporte(datos, logoDe(env)), datos, estado: actual ? actual.estado : '', whatsapp: whatsapp || null });
+  }
   if (que !== 'pedir') return err('Acción no reconocida');
   if (actual && actual.estado !== 'error') return err(actual.estado === 'enviado' ? 'El reporte de hoy ya se mandó' : 'Ya está pedido, esperando que salga');
   if (!datos.ent && !datos.ne) return err('Todavía no repartió nada hoy');
@@ -138,8 +141,11 @@ export async function reporteTorre(db, env, me, p) {
 }
 
 // Para la PC que manda: la cola y la marca de enviado o error
+// (telefono: el que sabe la torre; si viene vacío, la PC usa el de choferes.csv)
 export async function colaReportes(db) {
-  const { results } = await db.prepare("SELECT fecha, cid, clave, chofer, pedido_por, pedido_en FROM torre_reportes WHERE estado = 'pendiente' ORDER BY pedido_en").all();
+  const { results } = await db.prepare(`SELECT r.fecha, r.cid, r.clave, r.chofer, r.pedido_por, r.pedido_en, COALESCE(t.telefono, '') AS telefono
+                                        FROM torre_reportes r LEFT JOIN torre_telefonos t ON t.cid = r.cid
+                                        WHERE r.estado = 'pendiente' ORDER BY r.pedido_en`).all();
   return ok({ pendientes: results });
 }
 export async function marcarReporte(db, p) {
@@ -148,6 +154,79 @@ export async function marcarReporte(db, p) {
   const r = await db.prepare("UPDATE torre_reportes SET estado = ?, enviado_en = ?, detalle = ? WHERE clave = ? AND estado = 'pendiente'")
     .bind(estado, Date.now(), texto(p.detalle, 200), clave).run();
   return r.meta.changes ? ok() : err('Ese reporte no está pendiente');
+}
+
+// ── El WhatsApp de cada chofer ──
+// La lista de verdad es choferes.csv, en la PC de Planet. La PC le pasa a la torre quién tiene número
+// (torre_telefonos_lista); si falta, se carga desde la torre (torre_telefono) y la PC lo anota en
+// choferes.csv (lo pide con torre_telefonos_hoy → nuevos, y avisa con anotados).
+
+// "11 2345-6789", "+54 9 11 2345 6789", "011 15 2345-6789" → "5491123456789". null si no se entiende.
+export function normalizarTelefono(s) {
+  let d = String(s == null ? '' : s).replace(/\D/g, '');
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.startsWith('54')) { d = d.slice(2); if (d.startsWith('9')) d = d.slice(1); } else if (d.startsWith('0')) d = d.slice(1);
+  // Con el 15 en el medio: característica (2 a 4 números) + 15 + número
+  if (d.length === 12) {
+    for (const n of d.startsWith('11') ? [2] : [3, 4]) if (d.slice(n, n + 2) === '15') { d = d.slice(0, n) + d.slice(n + 2); break; }
+  }
+  return /^[1-9]\d{9}$/.test(d) ? '549' + d : null;
+}
+
+async function choferesDeHoy(db) {
+  const d = await db.prepare('SELECT choferes FROM torre_dia WHERE fecha = ?').bind(jornada(Date.now())).first();
+  return json(d && d.choferes, {});
+}
+
+// Cargar (o corregir) el número desde la torre. Si el reporte de hoy no salió, vuelve a la cola.
+export async function telefonoTorre(db, me, p) {
+  const cid = texto(p.cid, 20);
+  if (!/^\d+$/.test(cid)) return err('Falta el chofer');
+  const tel = normalizarTelefono(p.telefono);
+  if (!tel) return err('Ese número no se entiende. Poné la característica y el número, por ejemplo 11 2345-6789');
+  const antes = await db.prepare('SELECT nombre, enviar FROM torre_telefonos WHERE cid = ?').bind(cid).first();
+  if (antes && Number(antes.enviar) === 0) return err('Ese chofer está marcado para no recibir mensajes (enviar = no en choferes.csv)');
+  const c = (await choferesDeHoy(db))[cid];
+  const nombre = (c && c.nombre) || (antes && antes.nombre) || '';
+  if (!nombre) return err('Ese chofer no está en la torre hoy');
+  const fecha = jornada(Date.now());
+  const [, re] = await db.batch([
+    db.prepare(`INSERT INTO torre_telefonos (cid, nombre, telefono, enviar, origen, cargo, cuando, anotado) VALUES (?, ?, ?, 1, 'torre', ?, ?, 0)
+                ON CONFLICT(cid) DO UPDATE SET nombre = excluded.nombre, telefono = excluded.telefono, origen = 'torre',
+                cargo = excluded.cargo, cuando = excluded.cuando, anotado = 0`)
+      .bind(cid, nombre, tel, String(me.usuario).toLowerCase(), Date.now()),
+    db.prepare("UPDATE torre_reportes SET estado = 'pendiente', detalle = '', enviado_en = 0 WHERE fecha = ? AND cid = ? AND estado = 'error'").bind(fecha, cid),
+  ]);
+  return ok({ telefono: tel, reenviado: re.meta.changes > 0 });
+}
+
+// Para la PC: los choferes de hoy (para buscarlos en choferes.csv) y los números cargados en la torre
+export async function telefonosHoy(db) {
+  const choferes = Object.entries(await choferesDeHoy(db)).map(([cid, c]) => ({ cid, nombre: c.nombre }));
+  const { results } = await db.prepare('SELECT cid, nombre, telefono FROM torre_telefonos WHERE anotado = 0').all();
+  return ok({ choferes, nuevos: results });
+}
+
+// La PC pasa lo que dice choferes.csv. Un número cargado en la torre que la PC todavía no anotó, no se pisa.
+// anotados: los que la PC ya escribió en choferes.csv (desde ahí manda otra vez la lista).
+export async function telefonosLista(db, p) {
+  const lista = Array.isArray(p.lista) ? p.lista.slice(0, 1000) : [];
+  const anotados = Array.isArray(p.anotados) ? p.anotados.map((x) => texto(x, 20)).filter((x) => /^\d+$/.test(x)) : [];
+  const ahora = Date.now();
+  const st = [];
+  for (const x of anotados) st.push(db.prepare("UPDATE torre_telefonos SET anotado = 1, origen = 'lista' WHERE cid = ?").bind(x));
+  for (const x of lista) {
+    const cid = texto(x && x.cid, 20);
+    if (!/^\d+$/.test(cid)) continue;
+    const tel = x.telefono ? normalizarTelefono(x.telefono) || '' : '';
+    st.push(db.prepare(`INSERT INTO torre_telefonos (cid, nombre, telefono, enviar, origen, cuando, anotado) VALUES (?, ?, ?, ?, 'lista', ?, 1)
+                        ON CONFLICT(cid) DO UPDATE SET nombre = excluded.nombre, enviar = excluded.enviar,
+                        telefono = CASE WHEN torre_telefonos.anotado = 0 THEN torre_telefonos.telefono ELSE excluded.telefono END,
+                        cuando = CASE WHEN torre_telefonos.anotado = 0 THEN torre_telefonos.cuando ELSE excluded.cuando END`)
+      .bind(cid, texto(x.nombre, 120), tel, x.enviar === false || x.enviar === 0 ? 0 : 1, ahora));
+  }
+  if (st.length) await db.batch(st);
+  return ok({ guardados: lista.length, anotados: anotados.length });
 }
 
 // La tarjeta por su clave (la abre la PC para sacarle la foto, y sirve para verla)

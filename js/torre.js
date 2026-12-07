@@ -453,12 +453,39 @@ async function tcVerReporte(id) {
   if (!r.ok) { $('tc-modal-pie').innerHTML = `<span style="color:var(--danger)">${esc(r.error || 'No se pudo armar')}</span>`; return; }
   $('tc-modal-tit').textContent = 'Reporte de ' + r.datos.nombre;
   $('tc-modal-frame').srcdoc = r.html;
-  const rep = tcD.reportes[id];
+  const rep = tcD.reportes[id], wa = r.whatsapp;
+  const noRecibe = wa && Number(wa.enviar) === 0;
   const aviso = r.datos.camino ? `<div class="tc-modal-aviso">⚠️ Todavía tiene ${r.datos.camino} paquetes en camino. ¿Seguro que terminó?</div>` : '';
-  $('tc-modal-pie').innerHTML = aviso + (rep && rep.estado !== 'error'
+  $('tc-modal-pie').innerHTML = aviso + `<div class="tc-wap" id="tc-wap">${tcLineaWhatsapp(id, wa)}</div>` + (rep && rep.estado !== 'error'
     ? `<div>${tcTextoReporte(id)}</div>${rep.estado === 'pendiente' ? `<button class="tc-mini" onclick='tcCancelarReporte(${jsArg(id)})'>Cancelar el envío</button>` : ''}`
-    : `<span class="tc-sub">Le llega al chofer por el WhatsApp de Planet, tal cual se ve acá.</span>
-       <button class="btn-send" onclick='tcPedirReporte(${jsArg(id)}, this)'>Enviar al chofer</button>`);
+    : `<span class="tc-sub">${rep ? tcTextoReporte(id) : 'Le llega al chofer por el WhatsApp de Planet, tal cual se ve acá.'}</span>
+       <button class="btn-send" onclick='tcPedirReporte(${jsArg(id)}, this)'${noRecibe ? ' disabled' : ''}>Enviar al chofer</button>`);
+}
+// El WhatsApp del chofer: lo pasa la PC de Planet desde choferes.csv; si falta, se carga acá
+const tcVerTel = t => { const n = String(t || '').replace(/^549/, ''); if (n.length !== 10) return n; return n.startsWith('11') ? `11 ${n.slice(2, 6)}-${n.slice(6)}` : `(${n.slice(0, 3)}) ${n.slice(3, 6)}-${n.slice(6)}`; };
+function tcLineaWhatsapp(id, wa) {
+  const cargar = txt => `<button class="tc-mini" onclick='tcFormWhatsapp(${jsArg(id)})'>${txt}</button>`;
+  if (wa && Number(wa.enviar) === 0) return '🚫 Está marcado para no recibir mensajes (enviar = no en choferes.csv).';
+  if (wa && wa.telefono) return `📱 Le llega al <b>${esc(tcVerTel(wa.telefono))}</b>${wa.origen === 'torre' ? ` <span class="tc-sub">· cargado por ${tcQuien(wa.cargo)}</span>` : ''} ${cargar('Cambiar')}`;
+  if (wa) return `<span style="color:var(--danger)">📱 No tiene WhatsApp cargado.</span> ${cargar('Cargar WhatsApp')}`;
+  return `<span class="tc-sub">📱 Todavía no sé si tiene WhatsApp (la PC de Planet pasa la lista cada 10 minutos).</span> ${cargar('Cargar WhatsApp')}`;
+}
+function tcFormWhatsapp(id) {
+  $('tc-wap').innerHTML = `📱 <input id="tc-wa-num" type="tel" inputmode="tel" placeholder="11 2345-6789" maxlength="24" aria-label="WhatsApp del chofer">
+    <button class="tc-mini p" onclick='tcGuardarWhatsapp(${jsArg(id)}, this)'>Guardar</button>
+    <button class="tc-mini" onclick='tcVerReporte(${jsArg(id)})'>Cancelar</button>
+    <div class="tc-sub">Con característica y sin el 15. Se anota también en la lista de choferes de la PC.</div>`;
+  const inp = $('tc-wa-num');
+  inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') tcGuardarWhatsapp(id, inp.nextElementSibling); });
+  inp.focus();
+}
+async function tcGuardarWhatsapp(id, btn) {
+  btn.disabled = true;
+  const r = await api({ action: 'torre_telefono', cid: id, telefono: $('tc-wa-num').value });
+  if (!r.ok) { btn.disabled = false; return toast(r.error || 'No se pudo guardar'); }
+  toast('✓ WhatsApp guardado', { desc: r.reenviado ? 'El reporte vuelve a salir en unos minutos.' : tcVerTel(r.telefono) });
+  await tcCargar();
+  tcVerReporte(id);
 }
 function tcCerrarReporte() { const m = $('tc-modal'); if (m) m.classList.remove('on'); }
 async function tcPedirReporte(id, btn) {

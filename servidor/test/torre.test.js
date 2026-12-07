@@ -288,6 +288,50 @@ describe('torre: reporte de fin de ruta', () => {
     const { nume } = await escenario();
     expect(await nume({ action: 'torre_reporte', cid: '1', que: 'ver' })).toMatchObject({ ok: false });
     expect(await nume({ action: 'torre_reportes_cola' })).toMatchObject({ ok: false });
+    expect(await nume({ action: 'torre_telefono', cid: '1', telefono: '1123456789' })).toMatchObject({ ok: false });
+    expect(await nume({ action: 'torre_telefonos_hoy' })).toMatchObject({ ok: false });
+  });
+
+  it('entiende los números como los escribe la gente', async () => {
+    const { normalizarTelefono: n } = await import('../src/torre_reporte.js');
+    expect(n('11 2345-6789')).toBe('5491123456789');
+    expect(n('+54 9 11 2345 6789')).toBe('5491123456789');
+    expect(n('5491123456789')).toBe('5491123456789');
+    expect(n('011 15 2345-6789')).toBe('5491123456789');
+    expect(n('221 15 456-7890')).toBe('5492214567890');
+    expect(n('2214567890')).toBe('5492214567890');
+    expect(n('2345-6789')).toBe(null);
+    expect(n('')).toBe(null);
+  });
+
+  it('WhatsApp: la PC pasa la lista, se carga el que falta, el reporte vuelve a la cola y la PC lo anota', async () => {
+    const choferes = { 1: { nombre: 'Lucas Roa', tipo: 'chofer', asig: 40, ent: 37, ne: 3, camino: 0 }, 2: { nombre: 'Ana Gil', tipo: 'chofer', asig: 30, ent: 30, ne: 0, camino: 0 } };
+    await db.prepare('INSERT INTO torre_dia (fecha, choferes, ultima, intento) VALUES (?, ?, ?, ?)').bind(jornada(Date.now()), JSON.stringify(choferes), Date.now(), Date.now()).run();
+    const lu = await entrarConTorre();
+    // La PC pide los choferes de hoy y pasa lo que dice choferes.csv
+    const hoy = await lu({ action: 'torre_telefonos_hoy' });
+    expect(hoy.choferes.map((c) => c.cid).sort()).toEqual(['1', '2']);
+    expect(hoy.nuevos).toEqual([]);
+    await lu({ action: 'torre_telefonos_lista', lista: [{ cid: '1', nombre: 'Lucas Roa', telefono: '', enviar: true }, { cid: '2', nombre: 'Ana Gil', telefono: '5491100001111', enviar: false }] });
+    expect((await lu({ action: 'torre_reporte', cid: '2', que: 'ver' })).whatsapp).toMatchObject({ telefono: '5491100001111', enviar: 0 });
+    expect((await lu({ action: 'torre_reporte', cid: '1', que: 'ver' })).whatsapp).toMatchObject({ telefono: '', enviar: 1 });
+    // Ana no recibe mensajes: no se le carga número
+    expect(await lu({ action: 'torre_telefono', cid: '2', telefono: '1122223333' })).toMatchObject({ ok: false });
+    // Lucas: el reporte no salió por falta de número; se carga y vuelve a la cola
+    const pedido = await lu({ action: 'torre_reporte', cid: '1', que: 'pedir' });
+    await lu({ action: 'torre_reporte_marcar', clave: pedido.clave, estado: 'error', detalle: 'no tiene teléfono en choferes.csv' });
+    expect(await lu({ action: 'torre_telefono', cid: '1', telefono: 'once' })).toMatchObject({ ok: false });
+    expect(await lu({ action: 'torre_telefono', cid: '1', telefono: '11 4444-5555' })).toMatchObject({ ok: true, telefono: '5491144445555', reenviado: true });
+    const cola = await lu({ action: 'torre_reportes_cola' });
+    expect(cola.pendientes).toHaveLength(1);
+    expect(cola.pendientes[0]).toMatchObject({ cid: '1', telefono: '5491144445555' });
+    // Hasta que la PC lo anota, la lista vieja no lo pisa
+    await lu({ action: 'torre_telefonos_lista', lista: [{ cid: '1', nombre: 'Lucas Roa', telefono: '', enviar: true }] });
+    expect((await lu({ action: 'torre_telefonos_hoy' })).nuevos).toEqual([{ cid: '1', nombre: 'Lucas Roa', telefono: '5491144445555' }]);
+    // La PC lo anota en choferes.csv y desde ahí manda la lista con el número
+    await lu({ action: 'torre_telefonos_lista', anotados: ['1'], lista: [{ cid: '1', nombre: 'Lucas Roa', telefono: '5491144445555', enviar: true }] });
+    expect((await lu({ action: 'torre_telefonos_hoy' })).nuevos).toEqual([]);
+    expect((await lu({ action: 'torre_reporte', cid: '1', que: 'ver' })).whatsapp).toMatchObject({ telefono: '5491144445555', origen: 'lista' });
   });
 });
 

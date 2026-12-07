@@ -31,7 +31,7 @@ import {
 import { traerDeLightdata } from './colectas_lightdata.js';
 import { lightdataColectas, ubicacionesLightdata } from './lightdata.js';
 import { datosTorre, asignarTorre, alertaTorre, actualizarTorre } from './torre.js';
-import { reporteTorre, colaReportes, marcarReporte } from './torre_reporte.js';
+import { reporteTorre, colaReportes, marcarReporte, telefonoTorre, telefonosHoy, telefonosLista } from './torre_reporte.js';
 import { recibirPuntos, recorrido } from './gps.js';
 import { cargarNovedad, colaNovedades, marcarNovedad } from './torre_novedades.js';
 import { miDia, marcar, guardarUbicacion, crearAcceso, quitarAcceso, accesosDeChoferes, avisarCambio, mapaChoferes } from './colectas_chofer.js';
@@ -184,6 +184,9 @@ const ACCIONES = {
   torre_reporte: { acceso: 'torre', fn: ({ db, env, me, p }) => reporteTorre(db, env, me, p) },
   torre_reportes_cola: { acceso: 'torre', fn: ({ db }) => colaReportes(db) },
   torre_reporte_marcar: { acceso: 'torre', fn: ({ db, p }) => marcarReporte(db, p) },
+  torre_telefono: { acceso: 'torre', fn: ({ db, me, p }) => telefonoTorre(db, me, p) },
+  torre_telefonos_hoy: { acceso: 'torre', fn: ({ db }) => telefonosHoy(db) },
+  torre_telefonos_lista: { acceso: 'torre', fn: ({ db, p }) => telefonosLista(db, p) },
   // Novedades (auto roto, accidente…) y su aviso al grupo de reprogramadores, que manda la PC
   torre_novedad: { acceso: 'torre', fn: ({ db, env, me, p }) => cargarNovedad(db, env, me, p) },
   torre_novedades_cola: { acceso: 'torre', fn: ({ db }) => colaNovedades(db) },

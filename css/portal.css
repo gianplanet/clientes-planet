@@ -1454,6 +1454,9 @@ body {
 .tc-modal-pie { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; border-top: 1px solid var(--card-border); font-size: 13px; }
 .tc-modal-pie .btn-send { margin-left: auto; }
 .tc-modal-aviso { width: 100%; color: var(--warning-text); background: var(--warning-bg); border-radius: var(--radius-sm); padding: 8px 10px; }
+.tc-wap { width: 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tc-wap input { width: 150px; padding: 6px 10px; border: 1px solid var(--card-border); border-radius: var(--radius-sm); font: inherit; background: var(--card-bg, #fff); color: inherit; }
+.tc-wap div.tc-sub { width: 100%; }
 .tc-ne-num { color: var(--danger); font-weight: 600; white-space: nowrap; }
 .tc-sub { font-size: 12px; color: var(--text-muted); }
 .tc-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--card-border); min-width: 110px; }
