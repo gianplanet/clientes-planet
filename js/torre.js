@@ -355,7 +355,7 @@ function tcExcelNe() {
     ...lista.map(n => [E(n.chofer), E(zonaDe(n.cid)), E(Number(n.did) || n.did), E(n.estado), E(n.hora), E(n.cliente), E(tcDireccion(n.direccion, n.localidad), 'ajustar'),
       E(n.fotos.length ? 'Sí' : 'No'), E(n.obs.join(' / '), 'ajustar'), E(RES[n.cumple] || n.cumple), E(n.motivo, 'ajustar'), E(n.fotos.join(' '), 'ajustar')]),
   ];
-  descargarArchivo(crearXlsx({ nombre: 'No entregados', anchos: [26, 12, 11, 20, 7, 16, 34, 6, 34, 13, 30, 40], filas, combinar: ['A1:L1', 'A2:L2'], horizontal: true }),
+  descargarArchivo(crearXlsx({ nombre: 'No entregados', pie: `Torre de control · No entregados ${tcD.fecha}`, anchos: [26, 12, 11, 20, 7, 16, 34, 6, 34, 13, 30, 40], filas, combinar: ['A1:L1', 'A2:L2'], horizontal: true }),
     `No entregados ${tcD.fecha}.xlsx`);
 }
 function tcVistaAct() {
