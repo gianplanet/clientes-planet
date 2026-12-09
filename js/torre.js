@@ -69,12 +69,15 @@ const tcNombreDe = u => { const p = tcD.equipo.find(x => x.usuario === u); retur
 const tcAv = u => `<span class="tc-av" style="background:${avatarColor(tcNombreDe(u))}">${esc((tcNombreDe(u) || '?')[0])}</span>`;
 const tcQuien = u => `<span class="tc-sigue">${tcAv(u)}${u === tcYo() ? 'Vos' : esc(tcNombreDe(u))}</span>`;
 const tcHora = ms => ms ? new Date(ms).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' }) : '';
-function tcMinsSin(c) { const ref = c.ultimo || tcD.desde; return ref ? Math.max(0, Math.round((tcD.ahora - ref) / 60000)) : 0; }
+function tcMinsSin(c) { const ref = c.ultimo || c.primer || tcD.desde; return ref ? Math.max(0, Math.round((tcD.ahora - ref) / 60000)) : 0; }
+// Salió: ya entregó o marcó un no entregado hoy (tener paquetes cargados no es haber salido)
+const tcSalio = c => !!c.primer || c.ent > 0;
 const tcEfect = c => c.ent + c.ne ? Math.round(c.ent / (c.ent + c.ne) * 100) : null;
 const tcColorEf = e => e == null ? 'var(--text-muted)' : e >= 90 ? 'var(--success)' : e >= 80 ? 'var(--warning)' : 'var(--danger)';
 // El estado sale de lo que entrega: "iniciar" y "terminar" de la app no se usan
 function tcEstado(c) {
   if (!c.camino) return c.ent + c.ne ? ['Terminó', 'tc-ok'] : ['Sin salir', 'tc-info'];
+  if (!tcSalio(c)) return ['Sin salir', 'tc-info'];
   const m = tcMinsSin(c);
   if (m >= 60) return ['Parado hace rato', 'tc-mal'];
   if (m >= 30) return ['Sin movimiento', 'tc-ojo'];
@@ -331,9 +334,29 @@ function tcVistaNE() {
   return `<div class="tc-ctrl">${[['todos', 'Todos'], ['no', 'Sin foto u observación'], ['revisar', 'Para revisar'], ['si', 'OK']].map(x =>
       `<button class="client-chip ${tcNeFiltro === x[0] ? 'active' : ''}" onclick="tcNeFiltro='${x[0]}';tcPintar()">${x[1]} <span class="cnt">${cnt(x[0])}</span></button>`).join('')}<span class="tc-sep"></span>
     <select onchange="tcSoloMias=this.value==='1';tcPintar()"><option value="0" ${!tcSoloMias ? 'selected' : ''}>De todos</option><option value="1" ${tcSoloMias ? 'selected' : ''}>De mis choferes</option></select>
-    <span class="tc-sub">${tcD.ne.length} de ${total} no entregados del día con detalle</span></div>
+    <span class="tc-sub">${tcD.ne.length} de ${total} no entregados del día con detalle${tcD.neOtroDia ? ` · <span title="Paquetes reprogramados que volvieron a la ruta y siguen como no entregados de otro día. No cuentan para hoy; al cerrar el día se vuelven a mirar por si el chofer los visitó de nuevo.">${tcD.neOtroDia} de otros días no se cuentan</span>` : ''}</span>
+    ${tcD.ne.length ? '<button class="btn-secondary" onclick="tcExcelNe()" title="Todos los no entregados del día: con foto y observación, incompletos y para revisar">⬇ Excel</button>' : ''}</div>
     ${lista.length ? lista.map(n => tcTarjetaNE(n, true)).join('') : '<div class="tc-vacio">Todavía no hay no entregados con detalle.</div>'}
     <p class="tc-nota">La torre trae la ficha solo de los envíos que pasan a no entregado, y repasa de a poco los que ya estaban, para no cargar Lightdata. La regla de foto y observación es la misma del control de no entregados.</p>`;
+}
+// Excel de los no entregados del día: cuáles tienen foto y observación y cuáles no (base para liquidar)
+function tcExcelNe() {
+  const RES = { si: 'Completo', no: 'Incompleto', revisar: 'Para revisar' };
+  const zonaDe = cid => { const c = tcD.choferes.find(x => x.id === cid); return c ? c.zona || '' : ''; };
+  const lista = tcD.ne.slice().sort((a, b) => a.chofer.localeCompare(b.chofer, 'es') || String(a.hora).localeCompare(String(b.hora)));
+  const cuenta = k => lista.filter(n => n.cumple === k).length;
+  const estadoDia = tcD.cierre === 'cerrado' ? 'Día cerrado: números finales.' : tcEsHoy() && !tcD.cerrado ? 'Día en curso: puede cambiar.' : 'Día sin cerrar todavía: puede cambiar.';
+  const E = (v, e = 'celda') => ({ v, e });
+  const filas = [
+    [E(`No entregados · ${tcFechaLinda(tcD.fecha)}`, 'titulo')],
+    [E(`${lista.length} no entregados: ${cuenta('si')} completos, ${cuenta('no')} incompletos, ${cuenta('revisar')} para revisar. ${estadoDia}`, 'sub')],
+    [],
+    ['Chofer', 'Zona', 'Envío', 'Estado', 'Hora', 'Cliente', 'Dirección', 'Foto', 'Observación del chofer', 'Resultado', 'Qué falta / por qué', 'Fotos'].map(t => E(t, 'encabezado')),
+    ...lista.map(n => [E(n.chofer), E(zonaDe(n.cid)), E(Number(n.did) || n.did), E(n.estado), E(n.hora), E(n.cliente), E(tcDireccion(n.direccion, n.localidad), 'ajustar'),
+      E(n.fotos.length ? 'Sí' : 'No'), E(n.obs.join(' / '), 'ajustar'), E(RES[n.cumple] || n.cumple), E(n.motivo, 'ajustar'), E(n.fotos.join(' '), 'ajustar')]),
+  ];
+  descargarArchivo(crearXlsx({ nombre: 'No entregados', anchos: [26, 12, 11, 20, 7, 16, 34, 6, 34, 13, 30, 40], filas, combinar: ['A1:L1', 'A2:L2'], horizontal: true }),
+    `No entregados ${tcD.fecha}.xlsx`);
 }
 function tcVistaAct() {
   const l = tcD.eventos.filter(e => !tcSoloMias || tcAsig(e.cid) === tcYo()).slice().reverse();

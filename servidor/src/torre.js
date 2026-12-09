@@ -112,6 +112,23 @@ export function clasificar(det, ddmm, chofer) {
 // La "url" que trae la ficha da 404: el panel arma la dirección con /envios/
 const urlFoto = (did, nombre) => `https://files.lightdata.app/upload/${EMPRESA}/envios/${encodeURIComponent(did)}/${encodeURIComponent(nombre)}`;
 
+// "09/12/2026 18:12" (hora de Argentina) → ¿es de esa jornada? (lo de la madrugada, hasta las 4, es del día anterior)
+function deLaJornada(fechaHora, fecha) {
+  const m = String(fechaHora || '').match(/^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2})/);
+  if (!m) return true;   // sin fecha no se puede saber: se toma como del día
+  return jornada(Date.UTC(+m[3], +m[2] - 1, +m[1], +m[4], +m[5]) + AR_MS) === fecha;
+}
+// Lo que importa de la ficha de un no entregado. Si el último no entregado es de otro día (un paquete
+// reprogramado que volvió a la ruta), queda como 'anterior': no cuenta para hoy ni genera alerta.
+export function datosFicha(f, did, fecha, chofer) {
+  const hist = (f.historial || []).filter((x) => ESTADOS_NE[Number(x.estado)]);
+  const hNe = hist[hist.length - 1] || {};
+  const fotos = (f.imagenes || []).filter((i) => i && i.nombre).slice(0, 4).map((i) => urlFoto(did, i.nombre));
+  if (hNe.fecha && !deLaJornada(hNe.fecha, fecha)) {
+    return { hNe, fotos, cumple: 'anterior', motivo: `no entregado del ${String(hNe.fecha).slice(0, 5)}: vino de otro día`, obs: [] };
+  }
+  return { hNe, fotos, ...clasificar(f, `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`, chofer) };
+}
 // ── Acceso a Lightdata (se reemplaza por uno falso en las pruebas) ──
 export function fuenteLightdata(env) {
   let cookie = null;
@@ -344,17 +361,15 @@ async function buscarNoEntregados(db, fuente, { fecha, ahora, ant, choferes, ant
       fichas++;
       conocidos.add(String(did));
       const chofer = choferes[cid].nombre;
-      const hist = (f.historial || []).filter((x) => ESTADOS_NE[Number(x.estado)]);
-      const hNe = hist[hist.length - 1] || {};
-      const cl = clasificar(f, ddmm, chofer);
+      const cl = datosFicha(f, String(did), fecha, chofer);
+      const hNe = cl.hNe;
       const hora = String(hNe.fecha || '').slice(-5);
       const dir = limpio(e.direccion) || limpio(`${e.calle || ''} ${e.numeracion || ''}`);
       filas.push(db.prepare(`INSERT OR IGNORE INTO torre_ne (fecha, did, cid, chofer, estado, direccion, localidad, cliente, hora, quien, lat, lon, obs, fotos, cumple, motivo, nuevo, detectado)
                              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .bind(fecha, String(did), cid, chofer, estado, dir, limpio(e.localidad), limpio(e.cliente), hora, limpio(hNe.quien),
-          String(hNe.ilat || ''), String(hNe.ilong || ''), JSON.stringify(cl.obs),
-          JSON.stringify((f.imagenes || []).filter((i) => i && i.nombre).slice(0, 4).map((i) => urlFoto(did, i.nombre))),
-          cl.cumple, cl.motivo, subio.includes(cid) && !!desdeHora && hora >= desdeHora ? 1 : 0, ahora));
+          String(hNe.ilat || ''), String(hNe.ilong || ''), JSON.stringify(cl.obs), JSON.stringify(cl.fotos),
+          cl.cumple, cl.motivo, cl.cumple !== 'anterior' && subio.includes(cid) && !!desdeHora && hora >= desdeHora ? 1 : 0, ahora));
     }
     if (quedaron) pendientes.add(cid); else revisados.add(cid);
   }
@@ -371,9 +386,33 @@ async function buscarNoEntregados(db, fuente, { fecha, ahora, ant, choferes, ant
 // Cuando no queda ninguno por mirar, el día queda cerrado: esos son los números para liquidar.
 const CIERRE_DIAS = 7;   // días hacia atrás que todavía se cierran
 
+// Vuelve a mirar una ficha y guarda lo nuevo (revisado: marca de tiempo del cierre, o 0 si no es el cierre)
+async function releerFicha(db, fuente, n, revisado) {
+  const f = await fuente.ficha(n.did);
+  if (!f) return null;   // Lightdata no contestó: sigue en la próxima
+  const cl = datosFicha(f, n.did, n.fecha, n.chofer);
+  const hora = cl.cumple === 'anterior' ? n.hora : String(cl.hNe.fecha || '').slice(-5) || n.hora;
+  return db.prepare('UPDATE torre_ne SET obs = ?, fotos = ?, cumple = ?, motivo = ?, hora = ?, revisado = ? WHERE fecha = ? AND did = ?')
+    .bind(JSON.stringify(cl.obs.length ? cl.obs : json(n.obs, [])), JSON.stringify(cl.fotos.length ? cl.fotos : json(n.fotos, [])),
+      cl.cumple, cl.motivo, hora, revisado, n.fecha, n.did);
+}
+
 export async function cierreTorre(db, fuente, ahora = Date.now(), libres = MAX_FICHAS) {
   const h = horaAR(ahora);
   if (h >= 3 && h < 8) return { cerro: false, motivo: 'fuera de horario' };
+  // Primero, los marcados para volver a mirar (por ejemplo, los tomados antes de separar los de otro día)
+  if (libres > 0) {
+    const { results: rel } = await db.prepare("SELECT fecha, did, chofer, hora, obs, fotos FROM torre_ne WHERE cumple = 'releer' ORDER BY fecha DESC, detectado LIMIT ?")
+      .bind(libres).all();
+    if (rel.length) {
+      const filas = [];
+      try {
+        for (const n of rel) { await fuente.pausa(); const u = await releerFicha(db, fuente, n, 0); if (!u) break; filas.push(u); }
+      } catch (e) { console.error('Torre de control: releer', e); }
+      if (filas.length) await db.batch(filas);
+      return { cerro: false, motivo: 'releyendo', releidos: filas.length };
+    }
+  }
   const hoy = jornada(ahora);
   const desde = jornada(ahora - CIERRE_DIAS * 86400000);
   const dia = await db.prepare(`SELECT fecha, cierre_intento FROM torre_dia WHERE cierre != 'cerrado' AND ultima > 0 AND fecha >= ?
@@ -382,19 +421,16 @@ export async function cierreTorre(db, fuente, ahora = Date.now(), libres = MAX_F
   if (ahora - dia.cierre_intento < MIN_ENTRE_LECTURAS_MS) return { cerro: false, motivo: 'todavía no pasaron 5 minutos' };
   const fecha = dia.fecha;
   await db.prepare("UPDATE torre_dia SET cierre = 'revisando', cierre_intento = ? WHERE fecha = ?").bind(ahora, fecha).run();
-  const { results: pend } = await db.prepare(`SELECT did, chofer, obs, fotos FROM torre_ne WHERE fecha = ? AND cumple != 'si' AND revisado = 0
+  // Los incompletos y los de otro día (por si el chofer lo volvió a visitar hoy y otra vez no lo entregó)
+  const { results: pend } = await db.prepare(`SELECT fecha, did, chofer, hora, obs, fotos FROM torre_ne WHERE fecha = ? AND cumple != 'si' AND revisado = 0
                                               ORDER BY detectado LIMIT ?`).bind(fecha, Math.max(0, libres)).all();
-  const ddmm = `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`;
   const filas = [];
   try {
     for (const n of pend) {
       await fuente.pausa();
-      const f = await fuente.ficha(n.did);
-      if (!f) break;   // Lightdata no contestó: sigue en la próxima
-      const cl = clasificar(f, ddmm, n.chofer);
-      const fotos = (f.imagenes || []).filter((i) => i && i.nombre).slice(0, 4).map((i) => urlFoto(n.did, i.nombre));
-      filas.push(db.prepare('UPDATE torre_ne SET obs = ?, fotos = ?, cumple = ?, motivo = ?, revisado = ? WHERE fecha = ? AND did = ?')
-        .bind(JSON.stringify(cl.obs.length ? cl.obs : json(n.obs, [])), JSON.stringify(fotos.length ? fotos : json(n.fotos, [])), cl.cumple, cl.motivo, ahora, fecha, n.did));
+      const u = await releerFicha(db, fuente, n, ahora);
+      if (!u) break;
+      filas.push(u);
     }
   } catch (e) {
     console.error('Torre de control: cierre', e);
@@ -427,6 +463,17 @@ function estadoLector(dia, ahora) {
   return dia.mensaje || '';
 }
 
+// En mano RUT cuenta como no entregados también los paquetes de otro día que volvieron a la ruta
+// (siguen en ese estado hasta que el chofer los visita). Los no entregados de hoy: los que se
+// identificaron con su ficha, o lo de Lightdata menos los de otro día ya identificados.
+// lineas: filas de torre_ne del día (con los de otro día).
+export function neCorregidos(c, cid, lineas) {
+  const del = lineas.filter((x) => x.cid === cid);
+  const otros = del.filter((x) => x.cumple === 'anterior' || x.cumple === 'releer').length;
+  const hoy = del.length - otros;
+  return { ne: Math.max(hoy, (Number(c.ne) || 0) - otros), neLightdata: Number(c.ne) || 0 };
+}
+
 export async function datosTorre(db, me, p) {
   const ahora = Date.now();
   const hoy = jornada(ahora);
@@ -435,7 +482,7 @@ export async function datosTorre(db, me, p) {
   const [dia, ev, ne, asig, ale, , dias, reps, novs] = await db.batch([
     db.prepare('SELECT * FROM torre_dia WHERE fecha = ?').bind(fecha),
     db.prepare('SELECT * FROM (SELECT cuando, cid, nombre, tipo, texto, id FROM torre_eventos WHERE fecha = ? ORDER BY id DESC LIMIT ?) ORDER BY id').bind(fecha, MAX_EVENTOS),
-    db.prepare('SELECT * FROM torre_ne WHERE fecha = ? ORDER BY hora DESC').bind(fecha),
+    db.prepare('SELECT * FROM torre_ne WHERE fecha = ? ORDER BY hora DESC').bind(fecha),   // con los de otro día: se separan abajo
     db.prepare('SELECT cid, usuario FROM torre_asignaciones'),
     db.prepare('SELECT * FROM torre_alertas WHERE fecha = ?').bind(fecha),
     db.prepare('INSERT INTO torre_vistos (usuario, cuando) VALUES (?, ?) ON CONFLICT(usuario) DO UPDATE SET cuando = excluded.cuando').bind(yo, ahora),
@@ -445,7 +492,10 @@ export async function datosTorre(db, me, p) {
   ]);
   const d = dia.results[0] || null;
   const zonas = json(d && d.zonas, {});
-  const choferes = Object.entries(json(d && d.choferes, {})).map(([id, c]) => ({ id, ...c, zona: (zonas[id] && zonas[id].zona) || '', region: (zonas[id] && zonas[id].region) || '' }));
+  const fuera = new Set(['anterior', 'releer']);
+  const neHoy = ne.results.filter((x) => !fuera.has(x.cumple));
+  const choferes = Object.entries(json(d && d.choferes, {})).map(([id, c]) => ({ id, ...c, ...neCorregidos(c, id, ne.results),
+    zona: (zonas[id] && zonas[id].zona) || '', region: (zonas[id] && zonas[id].region) || '' }));
   return ok({
     fecha, hoy, ahora, yo,
     dias: dias.results.map((x) => x.fecha),
@@ -458,7 +508,8 @@ export async function datosTorre(db, me, p) {
     mensaje: estadoLector(d, ahora),
     choferes,
     eventos: ev.results,
-    ne: ne.results.map((x) => ({ ...x, obs: json(x.obs, []), fotos: json(x.fotos, []) })),
+    ne: neHoy.map((x) => ({ ...x, obs: json(x.obs, []), fotos: json(x.fotos, []) })),
+    neOtroDia: ne.results.length - neHoy.length,
     // Hoy: las de ahora. Un día anterior: las que quedaron guardadas ese día.
     asignaciones: fecha === hoy ? Object.fromEntries(asig.results.map((a) => [a.cid, a.usuario])) : json(d && d.asignaciones, {}),
     alertas: Object.fromEntries(ale.results.map((a) => [a.alerta, a])),

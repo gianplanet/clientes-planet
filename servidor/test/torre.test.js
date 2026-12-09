@@ -210,6 +210,45 @@ describe('torre: no entregados', () => {
     expect(f.pedidos.ficha).toBe(2);
   });
 
+  it('los no entregados de otro día que vuelven a la ruta no cuentan para hoy ni dan alerta', async () => {
+    // Lo que pasó el 09/12: a las 8 la ruta de Diego traía no entregados del día anterior
+    const viejo = { ...fichaCompleta, historial: [{ estado: '6', fecha: '03/12/2026 18:12', quien: 'Lucas Roa' }], Observaciones: [] };
+    const f = falso({
+      choferes: { 1: ch(40, 0, 2, 40) },
+      rutas: { 1: { 201: { estado_envio: '6', direccion: 'Viejo 1' }, 202: { estado_envio: '6', direccion: 'Viejo 2' } } },
+      fichas: { 201: viejo, 202: viejo, 203: fichaCompleta },
+    });
+    await leerTorre(db, f, MEDIODIA);
+    const { results } = await db.prepare('SELECT did, cumple, nuevo FROM torre_ne ORDER BY did').all();
+    expect(results).toEqual([{ did: '201', cumple: 'anterior', nuevo: 0 }, { did: '202', cumple: 'anterior', nuevo: 0 }]);
+    // Hoy no entregó nada todavía: 0 no entregados, aunque En mano RUT diga 2
+    const { torre } = await conTorre();
+    let d = await torre({ action: 'torre_datos', fecha: jornada(MEDIODIA) });
+    expect(d.ne).toHaveLength(0);
+    expect(d.neOtroDia).toBe(2);
+    expect(d.choferes[0]).toMatchObject({ ne: 0, neLightdata: 2 });
+    // Sale y marca un no entregado de hoy
+    f.estado.choferes = { 1: ch(40, 5, 3, 32) };
+    f.estado.rutas[1][203] = { estado_envio: '6', direccion: 'Mitre 100' };
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    d = await torre({ action: 'torre_datos', fecha: jornada(MEDIODIA) });
+    expect(d.ne.map((x) => x.did)).toEqual(['203']);
+    expect(d.choferes[0]).toMatchObject({ ne: 1, ent: 5 });
+  });
+
+  it('lo marcado para volver a mirar se relee primero, con las fichas libres', async () => {
+    const fecha = jornada(MEDIODIA);
+    await db.prepare("INSERT INTO torre_dia (fecha, choferes, ultima, intento) VALUES (?, '{}', ?, ?)").bind(fecha, MEDIODIA, MEDIODIA).run();
+    const fila = (did) => db.prepare(`INSERT INTO torre_ne (fecha, did, cid, chofer, estado, cumple, motivo, detectado) VALUES (?, ?, '1', 'Lucas Roa', 'No entregado', 'releer', '', ?)`).bind(fecha, did, MEDIODIA);
+    await db.batch([fila('301'), fila('302')]);
+    const viejo = { ...fichaCompleta, historial: [{ estado: '6', fecha: '01/12/2026 11:00', quien: 'Lucas Roa' }] };
+    const f = falso({ choferes: {}, fichas: { 301: fichaCompleta, 302: viejo } });
+    const { cierreTorre } = await import('../src/torre.js');
+    expect(await cierreTorre(db, f, MEDIODIA + MIN, 12)).toMatchObject({ motivo: 'releyendo', releidos: 2 });
+    const { results } = await db.prepare('SELECT did, cumple, revisado FROM torre_ne ORDER BY did').all();
+    expect(results).toEqual([{ did: '301', cumple: 'si', revisado: 0 }, { did: '302', cumple: 'anterior', revisado: 0 }]);
+  });
+
   it('el día de hoy no se cierra mientras hay reparto', async () => {
     const fecha = jornada(MEDIODIA);
     await db.prepare("INSERT INTO torre_dia (fecha, choferes, ultima, intento, cortado) VALUES (?, '{}', ?, ?, 0)").bind(fecha, MEDIODIA, MEDIODIA).run();

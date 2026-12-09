@@ -9,7 +9,7 @@
 
 import { ok, err } from './http.js';
 import { texto } from './util.js';
-import { jornada, direccionCompleta } from './torre.js';
+import { jornada, direccionCompleta, neCorregidos } from './torre.js';
 
 const DIAS_PROMEDIO = 7;
 const VENCE_DIAS = 3;   // la tarjeta deja de verse a los 3 días
@@ -32,13 +32,15 @@ export async function armarDatos(db, fecha, cid) {
     db.prepare('SELECT choferes FROM torre_dia WHERE fecha < ? AND ultima > 0 ORDER BY fecha DESC LIMIT ?').bind(fecha, DIAS_PROMEDIO),
   ]);
   const d = dia.results[0];
-  const c = d && json(d.choferes, {})[cid];
-  if (!c) return null;
+  const c0 = d && json(d.choferes, {})[cid];
+  if (!c0) return null;
+  // Sin los no entregados de otro día que volvieron a la ruta
+  const c = { ...c0, ...neCorregidos(c0, cid, ne.results) };
   const zona = (json(d.zonas, {})[cid] || {}).zona || '';
   // Promedio de los días anteriores en que repartió (si hay al menos 2)
   const pasados = previos.results.map((x) => json(x.choferes, {})[cid]).filter((x) => x && x.ent + x.ne > 0);
   const promedio = pasados.length >= 2 ? efect(pasados.reduce((t, x) => t + x.ent, 0), pasados.reduce((t, x) => t + x.ne, 0)) : null;
-  const nes = ne.results.map((x) => ({ direccion: x.direccion, localidad: x.localidad, estado: x.estado, cumple: x.cumple, motivo: x.motivo }));
+  const nes = ne.results.filter((x) => x.cumple !== 'anterior' && x.cumple !== 'releer').map((x) => ({ direccion: x.direccion, localidad: x.localidad, estado: x.estado, cumple: x.cumple, motivo: x.motivo }));
   return {
     fecha, cid, nombre: c.nombre, zona, primer: c.primer || 0, ultimo: c.ultimo || 0,
     asig: c.asig, ent: c.ent, ne: c.ne, camino: c.camino, ef: efect(c.ent, c.ne),
