@@ -17,7 +17,7 @@
 import { CORS, responderJson, leerParametros, err } from './http.js';
 import { ejecutar } from './acciones.js';
 import { servirImagen } from './imagenes.js';
-import { leerTorre, fuenteLightdata } from './torre.js';
+import { leerTorre, cierreTorre, fuenteLightdata, MAX_FICHAS } from './torre.js';
 import { servirReporte } from './torre_reporte.js';
 
 export default {
@@ -43,7 +43,12 @@ export default {
 
   // Tarea programada (cada 5 minutos, ver wrangler.toml): el lector de la Torre de control.
   // Él mismo decide si toca leer (horario, 5 minutos desde la última, si ya no queda nadie).
+  // Después, el cierre de los días terminados con las fichas que dejó libres la lectura.
   async scheduled(evento, env, ejecucion) {
-    ejecucion.waitUntil(leerTorre(env.DB, fuenteLightdata(env)).catch((e) => console.error('Torre de control', e)));
+    const fuente = fuenteLightdata(env);
+    ejecucion.waitUntil((async () => {
+      const r = await leerTorre(env.DB, fuente);
+      await cierreTorre(env.DB, fuente, Date.now(), MAX_FICHAS - ((r && r.fichas) || 0));
+    })().catch((e) => console.error('Torre de control', e)));
   },
 };

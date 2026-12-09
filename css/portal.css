@@ -180,6 +180,7 @@ body {
 .alert-banner.alert-danger { background: var(--danger-bg); color: var(--danger-text); border: 1px solid var(--danger); }
 .alert-banner.alert-warning { background: var(--warning-bg); color: var(--warning-text); border: 1px solid var(--warning); }
 .alert-banner.alert-info { background: var(--purple-bg); color: var(--purple-text); border: 1px solid var(--purple); }
+.alert-banner.alert-success { background: var(--success-bg); color: var(--success-text); border: 1px solid var(--success); }
 .alert-banner svg { width: 18px; height: 18px; flex-shrink: 0; }
 .alert-banner strong { font-weight: 700; }
 

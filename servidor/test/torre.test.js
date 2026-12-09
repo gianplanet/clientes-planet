@@ -97,11 +97,36 @@ describe('torre: el lector', () => {
   });
 
   it('corta solo cuando ya no queda nadie en la calle (dos lecturas seguidas)', async () => {
-    const f = falso({ choferes: { 1: ch(40, 39, 1, 0) } });
+    const f = falso({ choferes: { 1: ch(40, 30, 1, 9) } });
     await leerTorre(db, f, MEDIODIA);
+    f.estado.choferes = { 1: ch(40, 39, 1, 0) };
     await leerTorre(db, f, MEDIODIA + 5 * MIN);
-    expect(await leerTorre(db, f, MEDIODIA + 10 * MIN)).toMatchObject({ leyo: false, motivo: 'no queda nadie en la calle' });
-    expect(f.pedidos.enMano).toBe(2);
+    await leerTorre(db, f, MEDIODIA + 10 * MIN);
+    expect(await leerTorre(db, f, MEDIODIA + 15 * MIN)).toMatchObject({ leyo: false, motivo: 'no queda nadie en la calle' });
+    expect(f.pedidos.enMano).toBe(3);
+  });
+
+  it('a las 8, con restos del día anterior y nadie en la calle todavía, no corta', async () => {
+    // Lo que pasó el 09/12: un chofer con 6 no entregados viejos y nadie en camino a las 8
+    const f = falso({ choferes: { 1: ch(8, 0, 6, 0) } });
+    for (let i = 0; i < 4; i++) expect((await leerTorre(db, f, MEDIODIA + i * 5 * MIN)).leyo).toBe(true);
+    expect((await db.prepare('SELECT cortado FROM torre_dia').first()).cortado).toBe(0);
+  });
+
+  it('de madrugada Lightdata vacía En mano RUT: no se pisan los números del día', async () => {
+    const f = falso({ choferes: { 1: ch(40, 35, 3, 2), 2: ch(30, 28, 2, 0) } });
+    await leerTorre(db, f, MEDIODIA);
+    // Un chofer deja de aparecer: queda con sus últimos números
+    f.estado.choferes = { 1: ch(40, 36, 3, 1) };
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    let dia = await db.prepare('SELECT * FROM torre_dia').first();
+    expect(JSON.parse(dia.choferes)[2]).toMatchObject({ ent: 28, ne: 2 });
+    // Todo en 0: Lightdata cerró el día
+    f.estado.choferes = { 1: ch(0, 0, 0, 0), 2: ch(0, 0, 0, 0) };
+    expect(await leerTorre(db, f, MEDIODIA + 10 * MIN)).toMatchObject({ leyo: false, motivo: 'Lightdata ya cerró el día' });
+    dia = await db.prepare('SELECT * FROM torre_dia').first();
+    expect(dia.cortado).toBe(1);
+    expect(JSON.parse(dia.choferes)).toMatchObject({ 1: { ent: 36, ne: 3 }, 2: { ent: 28, ne: 2 } });
   });
 
   it('a la mañana, sin reparto todavía, no corta', async () => {
@@ -159,6 +184,37 @@ describe('torre: no entregados', () => {
     expect(f.pedidos.ruta).toBe(7);
     await leerTorre(db, f, MEDIODIA + 15 * MIN);
     expect(f.pedidos.ruta).toBe(7);                                         // ya están todos repasados
+  });
+
+  it('cierre del día: vuelve a mirar los incompletos de a poco y deja el día cerrado', async () => {
+    const fecha = jornada(MEDIODIA);
+    await db.prepare("INSERT INTO torre_dia (fecha, choferes, ultima, intento, cortado) VALUES (?, '{}', ?, ?, 1)").bind(fecha, MEDIODIA, MEDIODIA).run();
+    const ne = (did, cumple) => db.prepare(`INSERT INTO torre_ne (fecha, did, cid, chofer, estado, cumple, motivo, detectado) VALUES (?, ?, '1', 'Lucas Roa', 'No entregado', ?, ?, ?)`)
+      .bind(fecha, did, cumple, cumple === 'no' ? 'falta observación del chofer' : '', MEDIODIA);
+    await db.batch([ne('111', 'no'), ne('112', 'no'), ne('113', 'si')]);
+    // 111: el chofer completó después; 112: sigue sin observación
+    const f = falso({ choferes: {}, fichas: { 111: fichaCompleta, 112: { ...fichaCompleta, Observaciones: [] } } });
+    const { cierreTorre } = await import('../src/torre.js');
+    // Una sola ficha libre en esta corrida
+    expect(await cierreTorre(db, f, MEDIODIA + 5 * MIN, 1)).toMatchObject({ cerro: false, revisados: 1, quedan: 1 });
+    // Antes de 5 minutos no vuelve a pedir
+    expect(await cierreTorre(db, f, MEDIODIA + 6 * MIN, 12)).toMatchObject({ cerro: false, motivo: 'todavía no pasaron 5 minutos' });
+    expect(await cierreTorre(db, f, MEDIODIA + 10 * MIN, 12)).toMatchObject({ cerro: true, revisados: 1 });
+    expect(f.pedidos.ficha).toBe(2);   // el completo (113) no se vuelve a mirar
+    const { results } = await db.prepare('SELECT did, cumple, revisado FROM torre_ne ORDER BY did').all();
+    expect(results.map((x) => [x.did, x.cumple, x.revisado > 0])).toEqual([['111', 'si', true], ['112', 'no', true], ['113', 'si', false]]);
+    const dia = await db.prepare('SELECT cierre, cierre_en FROM torre_dia').first();
+    expect(dia).toMatchObject({ cierre: 'cerrado', cierre_en: MEDIODIA + 10 * MIN });
+    // Cerrado: no se mira más
+    expect(await cierreTorre(db, f, MEDIODIA + 20 * MIN, 12)).toMatchObject({ cerro: false, motivo: 'no hay días para cerrar' });
+    expect(f.pedidos.ficha).toBe(2);
+  });
+
+  it('el día de hoy no se cierra mientras hay reparto', async () => {
+    const fecha = jornada(MEDIODIA);
+    await db.prepare("INSERT INTO torre_dia (fecha, choferes, ultima, intento, cortado) VALUES (?, '{}', ?, ?, 0)").bind(fecha, MEDIODIA, MEDIODIA).run();
+    const { cierreTorre } = await import('../src/torre.js');
+    expect(await cierreTorre(db, falso({ choferes: {} }), MEDIODIA + 5 * MIN)).toMatchObject({ cerro: false, motivo: 'no hay días para cerrar' });
   });
 
   it('la regla de foto y observación es la del motor', () => {

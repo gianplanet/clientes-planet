@@ -377,6 +377,7 @@ function tcVistaResumen() {
       <button class="btn-secondary" onclick="tcCopiarResumen()">📋 Copiar para WhatsApp</button></div>
     <div class="stats-row">${stat(r.ent, 'Entregados', 'var(--success)')}${stat(r.ne, 'No entregados', 'var(--danger)')}${stat(r.ef + '%', 'Efectividad', tcColorEf(r.ef))}
       ${stat(r.neIncompletos, 'NE sin foto u obs.', r.neIncompletos ? 'var(--danger)' : '')}${stat(r.conPaquetes.length, enCurso ? 'En la calle' : 'Quedaron con paquetes', r.conPaquetes.length && !enCurso ? 'var(--warning)' : '')}</div>
+    ${enCurso ? '' : tcAvisoCierre()}
     ${!enCurso && r.conPaquetes.length ? `<div class="alert-banner alert-warning">Terminaron con paquetes en camino: ${r.conPaquetes.map(c => `<b>${esc(c.nombre)}</b> (${c.camino})`).join(', ')}</div>` : ''}
     <div class="section-label">Por zona</div>
     <div class="tc-caja tabla-scroll"><table class="tabla-admin"><tr><th>Zona</th><th>Choferes</th><th>Entregados</th><th>No entregados</th><th>Efectividad</th></tr>
@@ -393,6 +394,18 @@ function tcVistaResumen() {
     ${r.equipo.length ? `<div class="tc-equipo">${r.equipo.map(x => `<span class="tc-persona">${tcAv(x.p.usuario)} ${esc(x.p.nombre)} · ${x.choferes} choferes · ${x.resolvio} alertas resueltas</span>`).join('')}</div>` : ''}
     <p class="tc-nota">Hecho con lo que vio la torre (lecturas de Lightdata cada 5 minutos). Los números finales del día salen del informe de flota.</p>`;
 }
+
+// Cierre del día: al terminar, la torre vuelve a mirar los no entregados incompletos (el chofer a
+// veces sube la foto o la observación después). Cerrado = números finales, los que sirven para liquidar.
+function tcAvisoCierre() {
+  const revisados = tcD.ne.filter(x => x.revisado), faltan = tcD.ne.filter(x => x.cumple !== 'si' && !x.revisado).length;
+  const completaron = revisados.filter(x => x.cumple === 'si').length;
+  if (tcD.cierre === 'cerrado') {
+    return `<div class="alert-banner alert-success">✅ <b>Día cerrado</b>${tcD.cierreEn ? ' (' + tcFechaHora(tcD.cierreEn) + ')' : ''}: se volvieron a mirar ${revisados.length} no entregados incompletos${completaron ? ` y ${completaron} ya estaban completos` : ''}. Estos son los números finales.</div>`;
+  }
+  return `<div class="alert-banner alert-info">⏳ <b>Cerrando el día:</b> la torre vuelve a mirar los no entregados incompletos, de a poco para no cargar Lightdata${faltan ? ` (faltan ${faltan})` : ''}. Hasta que termine, los números de foto y observación pueden cambiar.</div>`;
+}
+const tcFechaHora = ms => { const d = new Date(ms - 3 * 3600000); return `${d.getUTCDate()}/${d.getUTCMonth() + 1} ${tcHora(ms)}`; };
 
 // Texto para pegar en WhatsApp (negritas con *)
 function tcTextoResumen() {

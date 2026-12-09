@@ -30,7 +30,7 @@ const RUTA_FICHA = '/modules/envios/alta/controlador.php';
 const RUTA_LISTADO = '/modules/envios/listado/procesar_listado.php';
 
 export const MIN_ENTRE_LECTURAS_MS = 5 * 60000 - 20000;   // el cron es cada 5 min: margen por si se adelanta
-const MAX_FICHAS = 12;          // fichas de no entregados por lectura
+export const MAX_FICHAS = 12;          // fichas de no entregados por lectura
 const MAX_RUTAS = 8;            // choferes a los que se les mira la ruta por lectura
 const REPASO = 3;               // choferes con no entregados viejos que se repasan por lectura
 const PAUSA_MS = 1500;          // entre consultas a Lightdata
@@ -195,12 +195,23 @@ export async function leerTorre(db, fuente, ahora = Date.now(), { fichas = true 
   }
 
   const ant = json(antes.choferes, {});
+  // De madrugada Lightdata vacía En mano RUT (todos en 0): no se pisan los números del día
+  const sumaAsig = (lista) => lista.reduce((t, c) => t + (Number(c.asig) || 0), 0);
+  const asigAhora = ids.filter((cid) => !noEsChofer(nombres[cid] || '')).reduce((t, cid) => t + num(r.dataChofer[cid] || {}, '50'), 0);
+  if (asigAhora === 0 && sumaAsig(Object.values(ant)) > 0) {
+    await db.prepare('UPDATE torre_dia SET cortado = 1, mensaje = ? WHERE fecha = ?')
+      .bind('Lightdata ya cerró el día: quedan los números de la última lectura buena.', fecha).run();
+    return { leyo: false, motivo: 'Lightdata ya cerró el día' };
+  }
   const choferes = {};
   const eventos = [];
+  const enLectura = new Set();   // los que vinieron en esta lectura (los demás quedan como estaban)
   for (const cid of ids) {
     const d = r.dataChofer[cid] || {};
     const nombre = nombres[cid] || 'Chofer ' + cid;
     if (noEsChofer(nombre)) continue;
+    // Un chofer que Lightdata ya vació (0 asignados) queda con sus últimos números
+    if (num(d, '50') === 0 && ant[cid] && ant[cid].asig > 0) { choferes[cid] = ant[cid]; continue; }
     const c = {
       nombre, tipo: tipoDe(nombre),
       asig: num(d, '50'), camino: num(d, '2'), ent: num(d, '103'), ne: num(d, '102'), pend: num(d, '93'),
@@ -223,21 +234,27 @@ export async function leerTorre(db, fuente, ahora = Date.now(), { fichas = true 
       if (c.fin && !a.fin) eventos.push([cid, nombre, 'fin', `tocó terminar ruta en la app (${c.fin.slice(0, 5)})`]);
     }
     choferes[cid] = c;
+    enLectura.add(cid);
   }
+  // Los que ya no aparecen en En mano RUT siguen en el día con sus últimos números
+  for (const [cid, a] of Object.entries(ant)) if (!choferes[cid]) choferes[cid] = a;
 
   const lista = Object.values(choferes);
-  const enCalle = lista.some((c) => c.camino > 0);
-  const huboReparto = lista.some((c) => c.ent + c.ne > 0);
+  const actuales = [...enLectura].map((cid) => choferes[cid]);
+  const enCalle = actuales.some((c) => c.camino > 0);
+  const huboCalle = enCalle || !!antes.hubo_calle;
+  const huboReparto = actuales.some((c) => c.ent + c.ne > 0);
   const vacias = enCalle ? 0 : (antes.vacias || 0) + 1;
-  const cortado = !enCalle && huboReparto && vacias >= 2 ? 1 : 0;
+  // Se corta solo si hoy ya hubo gente en la calle (a las 8 puede haber restos del día anterior)
+  const cortado = !enCalle && huboCalle && huboReparto && vacias >= 2 ? 1 : 0;
 
   // Quién sigue a cada chofer en este momento: queda guardado en el día para su resumen
   const { results: asig } = await db.prepare('SELECT cid, usuario FROM torre_asignaciones').all();
   const asignaciones = Object.fromEntries(asig.filter((a) => choferes[a.cid]).map((a) => [a.cid, a.usuario]));
   await db.batch([
-    db.prepare(`UPDATE torre_dia SET choferes = ?, nombres = ?, asignaciones = ?, desde = ?, ultima = ?, segundos = ?, vacias = ?, cortado = ?, mensaje = ?
+    db.prepare(`UPDATE torre_dia SET choferes = ?, nombres = ?, asignaciones = ?, desde = ?, ultima = ?, segundos = ?, vacias = ?, cortado = ?, hubo_calle = ?, mensaje = ?
                 WHERE fecha = ?`)
-      .bind(JSON.stringify(choferes), JSON.stringify(nombres), JSON.stringify(asignaciones), antes.desde || ahora, ahora, segundos, vacias, cortado,
+      .bind(JSON.stringify(choferes), JSON.stringify(nombres), JSON.stringify(asignaciones), antes.desde || ahora, ahora, segundos, vacias, cortado, huboCalle ? 1 : 0,
         cortado ? 'No queda nadie en la calle: la torre dejó de leer por hoy.' : '', fecha),
     ...eventos.map(([cid, nombre, tipo, txt]) =>
       db.prepare('INSERT INTO torre_eventos (fecha, cuando, cid, nombre, tipo, texto) VALUES (?, ?, ?, ?, ?, ?)').bind(fecha, ahora, cid, nombre, tipo, txt)),
@@ -250,8 +267,9 @@ export async function leerTorre(db, fuente, ahora = Date.now(), { fichas = true 
     await db.prepare('UPDATE torre_dia SET pendientes = ? WHERE fecha = ?').bind(JSON.stringify(pend), fecha).run();
     return { leyo: true, choferes: lista.length, eventos: eventos.length };
   }
+  let fichasUsadas = 0;
   try {
-    await buscarNoEntregados(db, fuente, { fecha, ahora, ant, choferes, antes });
+    fichasUsadas = await buscarNoEntregados(db, fuente, { fecha, ahora, ant, choferes, antes });
   } catch (e) {
     await db.prepare('UPDATE torre_dia SET mensaje = ? WHERE fecha = ?').bind('No se pudieron traer fichas de no entregados: ' + texto(e.message, 120), fecha).run();
   }
@@ -260,7 +278,7 @@ export async function leerTorre(db, fuente, ahora = Date.now(), { fichas = true 
   } catch (e) {
     console.error('Torre de control: zonas', e);
   }
-  return { leyo: true, choferes: lista.length, eventos: eventos.length };
+  return { leyo: true, choferes: lista.length, eventos: eventos.length, fichas: fichasUsadas };
 }
 
 // Zona de cada chofer: la que más envíos tiene entre los asignados del día. Se lee el listado de
@@ -305,7 +323,7 @@ async function buscarNoEntregados(db, fuente, { fecha, ahora, ant, choferes, ant
   const repaso = Object.keys(choferes).filter((cid) => choferes[cid].ne > 0 && !revisados.has(cid) && !urgentes.includes(cid)).slice(0, REPASO);
   const aMirar = [...urgentes, ...repaso].slice(0, MAX_RUTAS);
   const pendientes = new Set(urgentes.slice(MAX_RUTAS));
-  if (!aMirar.length) return;
+  if (!aMirar.length) return 0;
 
   const { results } = await db.prepare('SELECT did FROM torre_ne WHERE fecha = ?').bind(fecha).all();
   const conocidos = new Set(results.map((x) => String(x.did)));
@@ -343,6 +361,51 @@ async function buscarNoEntregados(db, fuente, { fecha, ahora, ant, choferes, ant
   filas.push(db.prepare('UPDATE torre_dia SET revisados = ?, pendientes = ? WHERE fecha = ?')
     .bind(JSON.stringify([...revisados]), JSON.stringify([...pendientes]), fecha));
   await db.batch(filas);
+  return fichas;
+}
+
+// ── CIERRE DEL DÍA ──
+// Cuando ya no queda nadie en la calle (o pasó la jornada), se vuelve a mirar la ficha de los no
+// entregados que figuraban incompletos: el chofer a veces sube la foto o la observación después.
+// Usa las fichas que le dejó libres la lectura de hoy (entre las dos, nunca más de 12 cada 5 minutos).
+// Cuando no queda ninguno por mirar, el día queda cerrado: esos son los números para liquidar.
+const CIERRE_DIAS = 7;   // días hacia atrás que todavía se cierran
+
+export async function cierreTorre(db, fuente, ahora = Date.now(), libres = MAX_FICHAS) {
+  const h = horaAR(ahora);
+  if (h >= 3 && h < 8) return { cerro: false, motivo: 'fuera de horario' };
+  const hoy = jornada(ahora);
+  const desde = jornada(ahora - CIERRE_DIAS * 86400000);
+  const dia = await db.prepare(`SELECT fecha, cierre_intento FROM torre_dia WHERE cierre != 'cerrado' AND ultima > 0 AND fecha >= ?
+                                AND (cortado = 1 OR fecha < ?) ORDER BY fecha LIMIT 1`).bind(desde, hoy).first();
+  if (!dia) return { cerro: false, motivo: 'no hay días para cerrar' };
+  if (ahora - dia.cierre_intento < MIN_ENTRE_LECTURAS_MS) return { cerro: false, motivo: 'todavía no pasaron 5 minutos' };
+  const fecha = dia.fecha;
+  await db.prepare("UPDATE torre_dia SET cierre = 'revisando', cierre_intento = ? WHERE fecha = ?").bind(ahora, fecha).run();
+  const { results: pend } = await db.prepare(`SELECT did, chofer, obs, fotos FROM torre_ne WHERE fecha = ? AND cumple != 'si' AND revisado = 0
+                                              ORDER BY detectado LIMIT ?`).bind(fecha, Math.max(0, libres)).all();
+  const ddmm = `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`;
+  const filas = [];
+  try {
+    for (const n of pend) {
+      await fuente.pausa();
+      const f = await fuente.ficha(n.did);
+      if (!f) break;   // Lightdata no contestó: sigue en la próxima
+      const cl = clasificar(f, ddmm, n.chofer);
+      const fotos = (f.imagenes || []).filter((i) => i && i.nombre).slice(0, 4).map((i) => urlFoto(n.did, i.nombre));
+      filas.push(db.prepare('UPDATE torre_ne SET obs = ?, fotos = ?, cumple = ?, motivo = ?, revisado = ? WHERE fecha = ? AND did = ?')
+        .bind(JSON.stringify(cl.obs.length ? cl.obs : json(n.obs, [])), JSON.stringify(fotos.length ? fotos : json(n.fotos, [])), cl.cumple, cl.motivo, ahora, fecha, n.did));
+    }
+  } catch (e) {
+    console.error('Torre de control: cierre', e);
+  }
+  if (filas.length) await db.batch(filas);
+  const quedan = await db.prepare("SELECT count(*) n FROM torre_ne WHERE fecha = ? AND cumple != 'si' AND revisado = 0").bind(fecha).first();
+  if (!quedan.n) {
+    await db.prepare("UPDATE torre_dia SET cierre = 'cerrado', cierre_en = ? WHERE fecha = ?").bind(ahora, fecha).run();
+    return { cerro: true, fecha, revisados: filas.length };
+  }
+  return { cerro: false, fecha, revisados: filas.length, quedan: quedan.n };
 }
 
 // ── ACCIONES DEL PORTAL ──
@@ -388,6 +451,8 @@ export async function datosTorre(db, me, p) {
     dias: dias.results.map((x) => x.fecha),
     // Día cerrado: ya no queda nadie en la calle, o es un día anterior
     cerrado: !!(d && d.ultima && (d.cortado || fecha < hoy)),
+    // Cierre: '' | revisando (se están volviendo a mirar los no entregados incompletos) | cerrado
+    cierre: d ? d.cierre || '' : '', cierreEn: d ? d.cierre_en || 0 : 0,
     ultima: d ? d.ultima : 0, desde: d ? d.desde : 0, segundos: d ? d.segundos : 0,
     proxima: d && d.ultima && !d.cortado ? Math.max(0, d.ultima + 5 * 60000 - ahora) : null,
     mensaje: estadoLector(d, ahora),
