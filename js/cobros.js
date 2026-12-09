@@ -17,6 +17,9 @@ let cobDesde = '', cobHasta = '';
 let cobPreguntaExcel = false;          // el botón "Excel Todos" muestra sus dos opciones
 let cobDatos = [];                     // entregados en el rango
 let cobPendientes = [];                // de días anteriores, sin marcar o deben
+// Pendientes que se marcaron en esta pantalla: se quedan en su lugar (en el chofer)
+// hasta cambiar de fechas, así se puede elegir Planet/Vendedor o subir el comprobante
+let cobQuedanAca = { clave: '', dids: new Set() };
 let cobCobradosDespues = [];           // de días anteriores, pagados dentro del rango
 let cobClientes = [];
 let cobCliente = 'Todos';
@@ -124,8 +127,10 @@ async function cobListar(primera) {
     return;
   }
   cobDatos = res.cobros || [];
-  cobPendientes = res.pendientes || [];
-  cobCobradosDespues = res.cobradosDespues || [];
+  if (cobQuedanAca.clave !== pedido) cobQuedanAca = { clave: pedido, dids: new Set() };
+  const quedan = (res.cobradosDespues || []).filter(c => cobQuedanAca.dids.has(c.did));
+  cobPendientes = [...(res.pendientes || []), ...quedan];
+  cobCobradosDespues = (res.cobradosDespues || []).filter(c => !cobQuedanAca.dids.has(c.did));
   cobClientes = res.clientes || [];
   pintarCobros();
 }
@@ -216,7 +221,7 @@ function pintarCobros() {
   const lista = cobVisibles();
   const pendientes = cobFiltrar(cobPendientes);
   const despues = cobFiltrar(cobCobradosDespues);
-  const t = cobTotales(lista), tp = cobTotales(pendientes);
+  const t = cobTotales(lista), tp = cobTotales(pendientes.filter(c => !cobPagado(c)));
   const falta = t.nDebe + t.nSinMarcar;
   const tile = (label, valor, pie, alerta) => `<div class="met-tile"><div class="met-label">${label}</div>
     <div class="met-valor">${valor}</div><div class="met-pie${alerta ? ' alerta' : ''}">${pie}</div></div>`;
@@ -276,7 +281,7 @@ function cobHtmlChofer(g, conFecha) {
         <span class="cob-pill transferencia">Transf. <b>${cobPlata(t.transferencia)}</b></span>
         ${t.nDebe ? `<span class="cob-pill debe">Debe <b>${cobPlata(t.debe)}</b></span>` : ''}
         ${t.nSinMarcar ? `<span class="cob-pill sin">${t.nSinMarcar} sin marcar</span>` : ''}
-        ${g.items.some(c => c._pendiente) ? `<span class="cob-pill debe">${cobPlural(g.items.filter(c => c._pendiente).length, 'pendiente')} de antes</span>` : ''}
+        ${g.items.some(c => c._pendiente && !cobPagado(c)) ? `<span class="cob-pill debe">${cobPlural(g.items.filter(c => c._pendiente && !cobPagado(c)).length, 'pendiente')} de antes</span>` : ''}
       </div>
     </div>
     ${g.items.map(c => cobHtmlFila(c, conFecha)).join('')}
@@ -297,7 +302,7 @@ function cobHtmlFila(c, conFecha) {
       <div class="cob-linea1"><b>${esc(c.tracking || '—')}</b>
         <span class="ticket-client-tag" style="--tono:${cobTono(c.cliente)}">${esc(cobNombre(c.cliente))}</span>
         <span class="cob-hora">${esc(cuando)}</span>
-        ${c._pendiente ? '<span class="cob-tarde pend">pendiente</span>' : ''}
+        ${c._pendiente && !cobPagado(c) ? '<span class="cob-tarde pend">pendiente</span>' : ''}
         ${tarde ? `<span class="cob-tarde">cobrado ${esc(tarde)}</span>` : ''}</div>
       <div class="cob-dir">${esc(c.direccion || 'Sin dirección')}</div>
       ${c.destinatario ? `<div class="cob-dest">${esc(c.destinatario)}</div>` : ''}
@@ -435,6 +440,7 @@ async function cobMarcar(did, forma, ef, tr) {
   const c = cobBuscarCobro(did);
   if (!c) return;
   const esDeAntes = !cobDatos.includes(c);
+  if (esDeAntes) cobQuedanAca.dids.add(did);
   const antes = { forma: c.forma, pago_efectivo: c.pago_efectivo, pago_transferencia: c.pago_transferencia, marcado_nombre: c.marcado_nombre, marcado_en: c.marcado_en };
   const nueva = forma !== 'mixto' && c.forma === forma ? '' : forma;
   const mixto = nueva === 'mixto';
@@ -469,8 +475,8 @@ function cobDescargarExcel(cliente, modo) {
   const paraCobrar = todos && modo !== 'marcados';
   if (todos) { cobPreguntaExcel = false; pintarCobros(); }
   const lista = cobFiltrar(cobDatos, cliente, false).filter(c => !paraCobrar || !cobPagado(c));
-  const pendientes = cobFiltrar(cobPendientes, cliente, false);
-  const despues = paraCobrar ? [] : cobFiltrar(cobCobradosDespues, cliente, false);
+  const pendientes = cobFiltrar(cobPendientes, cliente, false).filter(c => !cobPagado(c));
+  const despues = paraCobrar ? [] : cobFiltrar([...cobCobradosDespues, ...cobPendientes.filter(cobPagado)], cliente, false);
   const corto = todos ? (paraCobrar ? 'Todos' : 'Todos marcados') : cobNombreCorto(cliente);
   if (!lista.length && !pendientes.length && !despues.length) return toast(`No hay cobros de ${corto} para descargar en esas fechas`);
   const rango = '· ' + cobTextoEntregas(cobDesde, cobHasta);
