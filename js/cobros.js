@@ -129,7 +129,11 @@ async function cobListar(primera) {
   cobDatos = res.cobros || [];
   if (cobQuedanAca.clave !== pedido) cobQuedanAca = { clave: pedido, dids: new Set() };
   const quedan = (res.cobradosDespues || []).filter(c => cobQuedanAca.dids.has(c.did));
-  cobPendientes = [...(res.pendientes || []), ...quedan];
+  // Si se pagó hoy y las fechas son de antes, el servidor ya no lo manda en ninguna
+  // lista: se conserva el que estaba en pantalla
+  const llegaron = new Set([...(res.pendientes || []), ...quedan].map(c => c.did));
+  const conservar = cobPendientes.filter(c => cobQuedanAca.dids.has(c.did) && !llegaron.has(c.did));
+  cobPendientes = [...(res.pendientes || []), ...quedan, ...conservar];
   cobCobradosDespues = (res.cobradosDespues || []).filter(c => !cobQuedanAca.dids.has(c.did));
   cobClientes = res.clientes || [];
   pintarCobros();
