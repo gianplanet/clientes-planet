@@ -283,7 +283,7 @@ function renExcel() {
   total(`Envíos (${t.entregados || 0} entregados + ${t.visitas || 0} visitados sin entregar) · sin IVA`, -t.costo);
   total(t.neto >= 0 ? 'NETO A RENDIR' : `${cobNombre(cliente)} LE DEBE A PLANET`, Math.abs(t.neto));
 
-  const blob = crearXlsx({ nombre: `Rendición ${cobNombreCorto(cliente)}`, anchos: [17, 15, 26, 22, 13, 20, 12], filas, combinar, horizontal: true });
+  const blob = crearXlsx({ nombre: `Rendición ${cobNombreCorto(cliente)}`, pie: `Rendición ${cobNombre(cliente)} · ${cobTextoEntregas(desde, hasta)}`, anchos: [17, 15, 26, 22, 13, 20, 12], filas, combinar, horizontal: true });
   descargarArchivo(blob, `Rendicion ${cobNombreCorto(cliente)} ${desde} al ${hasta}.xlsx`);
   toast('✓ Excel de la rendición descargado');
 }

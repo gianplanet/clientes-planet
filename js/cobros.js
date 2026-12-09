@@ -606,7 +606,7 @@ function cobDescargarExcel(cliente, modo) {
     total(`Total cobrado de días anteriores (${td.n})`, td.total);
   }
 
-  const blob = crearXlsx({ nombre: `Contrareembolso ${corto}`, anchos: [17, 17, 15, 24, 44, 13, 17], filas, combinar, horizontal: true, cortes });
+  const blob = crearXlsx({ nombre: `Contrareembolso ${corto}`, pie: `Contrareembolso ${corto} · ${cobTextoEntregas(cobDesde, cobHasta)}`, anchos: [17, 17, 15, 24, 44, 13, 17], filas, combinar, horizontal: true, cortes });
   const nombre = `Contrareembolso ${corto} ${cobDesde}${cobVariosDias() ? ' al ' + cobHasta : ''}.xlsx`;
   descargarArchivo(blob, nombre);
   toast(todos ? `✓ Excel de todos los clientes (${paraCobrar ? 'lo que falta cobrar' : 'todo lo marcado'}) descargado` : `✓ Excel de ${corto} descargado`);

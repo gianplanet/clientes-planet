@@ -10,10 +10,20 @@
 //   combinar: ['A1:G1', ...],
 //   horizontal: true,                        // hoja apaisada
 //   cortes: [12, 40],                        // al imprimir, salto de página después de esas filas
+//   pie: 'Contrareembolso Todos',            // opcional: texto del pie de cada hoja impresa
 // }
+// Al imprimir, cada hoja lleva al pie: el nombre, cuándo se descargó y "Hoja 1 de 3".
 // Estilos (e): titulo, sub, encabezado, grupo, celda, plata, total, totalPlata, ajustar
 
 const XLSX_ESTILOS = { normal: 0, titulo: 1, sub: 2, encabezado: 3, grupo: 4, celda: 5, plata: 6, total: 7, totalPlata: 8, ajustar: 9 };
+
+// Pie de página impreso: a la izquierda el nombre y la fecha de descarga, a la derecha
+// "Hoja N de M" (&P y &N los completa Excel; un & suelto se escribe &&)
+function xlsxPie(hoja) {
+  const ahora = typeof ahoraTexto === 'function' ? ahoraTexto() : new Date().toLocaleString('es-AR');
+  const izq = `${hoja.pie || hoja.nombre || ''} · Descargado el ${ahora}`.replace(/&/g, '&&');
+  return `<headerFooter><oddFooter>${xlsxEscapar(`&L&8${izq}&R&8Hoja &P de &N`)}</oddFooter></headerFooter>`;
+}
 
 function xlsxEscapar(s) {
   return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
@@ -51,6 +61,7 @@ function xlsxHojaXml(hoja) {
     + combinar
     + '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>'
     + `<pageSetup paperSize="9" orientation="${hoja.horizontal ? 'landscape' : 'portrait'}" fitToWidth="1" fitToHeight="0"/>`
+    + xlsxPie(hoja)
     + ((hoja.cortes || []).length
       ? `<rowBreaks count="${hoja.cortes.length}" manualBreakCount="${hoja.cortes.length}">${hoja.cortes.map(r => `<brk id="${r}" max="16383" man="1"/>`).join('')}</rowBreaks>` : '')
     + '</worksheet>';
