@@ -230,22 +230,22 @@ describe('torre: no entregados', () => {
     const ne = (did, cumple) => db.prepare(`INSERT INTO torre_ne (fecha, did, cid, chofer, estado, cumple, motivo, detectado) VALUES (?, ?, '1', 'Lucas Roa', 'No entregado', ?, ?, ?)`)
       .bind(fecha, did, cumple, cumple === 'no' ? 'falta observación del chofer' : '', MEDIODIA);
     await db.batch([ne('111', 'no'), ne('112', 'no'), ne('113', 'si')]);
-    // 111: el chofer completó después; 112: sigue sin observación
+    // 111: el chofer completó después; 112: sigue sin observación; 113: completo (se mira igual: por si después se entregó)
     const f = falso({ choferes: {}, fichas: { 111: fichaCompleta, 112: { ...fichaCompleta, Observaciones: [] } } });
     const { cierreTorre } = await import('../src/torre.js');
     // Una sola ficha libre en esta corrida
-    expect(await cierreTorre(db, f, MEDIODIA + 5 * MIN, 1)).toMatchObject({ cerro: false, revisados: 1, quedan: 1 });
+    expect(await cierreTorre(db, f, MEDIODIA + 5 * MIN, 1)).toMatchObject({ cerro: false, revisados: 1, quedan: 2 });
     // Antes de 5 minutos no vuelve a pedir
     expect(await cierreTorre(db, f, MEDIODIA + 6 * MIN, 12)).toMatchObject({ cerro: false, motivo: 'todavía no pasaron 5 minutos' });
-    expect(await cierreTorre(db, f, MEDIODIA + 10 * MIN, 12)).toMatchObject({ cerro: true, revisados: 1 });
-    expect(f.pedidos.ficha).toBe(2);   // el completo (113) no se vuelve a mirar
+    expect(await cierreTorre(db, f, MEDIODIA + 10 * MIN, 12)).toMatchObject({ cerro: true, revisados: 2 });
+    expect(f.pedidos.ficha).toBe(3);
     const { results } = await db.prepare('SELECT did, cumple, revisado FROM torre_ne ORDER BY did').all();
-    expect(results.map((x) => [x.did, x.cumple, x.revisado > 0])).toEqual([['111', 'si', true], ['112', 'no', true], ['113', 'si', false]]);
+    expect(results.map((x) => [x.did, x.cumple, x.revisado > 0])).toEqual([['111', 'si', true], ['112', 'no', true], ['113', 'si', true]]);
     const dia = await db.prepare('SELECT cierre, cierre_en FROM torre_dia').first();
     expect(dia).toMatchObject({ cierre: 'cerrado', cierre_en: MEDIODIA + 10 * MIN });
     // Cerrado: no se mira más
     expect(await cierreTorre(db, f, MEDIODIA + 20 * MIN, 12)).toMatchObject({ cerro: false, motivo: 'no hay días para cerrar' });
-    expect(f.pedidos.ficha).toBe(2);
+    expect(f.pedidos.ficha).toBe(3);
   });
 
   it('los no entregados de otro día que vuelven a la ruta no cuentan para hoy ni dan alerta', async () => {
@@ -272,6 +272,34 @@ describe('torre: no entregados', () => {
     d = await torre({ action: 'torre_datos', fecha: jornada(MEDIODIA) });
     expect(d.ne.map((x) => x.did)).toEqual(['203']);
     expect(d.choferes[0]).toMatchObject({ ne: 1, ent: 5 });
+  });
+
+  it('un no entregado que después se entrega (él en otra visita u otro chofer) deja de contar', async () => {
+    const f = falso({
+      choferes: { 1: ch(40, 10, 0, 30), 2: ch(30, 5, 0, 25) },
+      rutas: { 1: { 111: { estado_envio: '6', direccion: 'Mitre 100' }, 112: { estado_envio: '6', direccion: 'Lavalle 5' } } },
+      fichas: { 111: fichaCompleta, 112: fichaCompleta },
+    });
+    await leerTorre(db, f, MEDIODIA);
+    f.estado.choferes = { 1: ch(40, 10, 2, 28), 2: ch(30, 5, 0, 25) };
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    expect((await db.prepare('SELECT count(*) n FROM torre_ne').first()).n).toBe(2);
+    // 111: Lucas lo entrega en otra visita. 112: se lo pasan a David, que lo entrega
+    f.estado.rutas[1] = { 111: { estado_envio: '9', direccion: 'Mitre 100' } };
+    f.estado.fichas[112] = { ...fichaCompleta, historial: [...fichaCompleta.historial, { estado: '5', fecha: '04/12/2026 15:40', quien: 'David Maciel' }] };
+    f.estado.choferes = { 1: ch(39, 11, 0, 28), 2: ch(31, 6, 0, 25) };
+    await leerTorre(db, f, MEDIODIA + 40 * MIN);   // pasaron 30 min: se vuelve a mirar su ruta
+    let filas = (await db.prepare('SELECT did, final, final_quien FROM torre_ne ORDER BY did').all()).results;
+    expect(filas).toEqual([{ did: '111', final: 'entregado', final_quien: 'Lucas Roa' }, { did: '112', final: 'mirar', final_quien: '' }]);
+    // La ficha del que ya no está en su ruta dice quién lo entregó
+    const { cierreTorre } = await import('../src/torre.js');
+    await cierreTorre(db, f, MEDIODIA + 41 * MIN, 12);
+    filas = (await db.prepare('SELECT did, final, final_quien, final_hora FROM torre_ne ORDER BY did').all()).results;
+    expect(filas[1]).toEqual({ did: '112', final: 'entregado', final_quien: 'David Maciel', final_hora: '15:40' });
+    // Ya no cuentan como no entregados de Lucas
+    const { torre } = await conTorre();
+    const d = await torre({ action: 'torre_datos', fecha: jornada(MEDIODIA) });
+    expect(d.choferes.find((c) => c.id === '1')).toMatchObject({ ne: 0 });
   });
 
   it('lo marcado para volver a mirar se relee primero, con las fichas libres', async () => {

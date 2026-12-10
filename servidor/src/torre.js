@@ -103,6 +103,14 @@ function estadosDe(d) {
 }
 // Estados de un envío en la ruta (Ruteate): los que todavía le faltan visitar
 const PENDIENTES_RUTA = new Set([0, 1, 2, 11, 12]);
+const ENTREGADOS = new Set([5, 9, 16]);   // entregado, entregado 2da visita, entregado en punto pickup
+// Cómo terminó un envío según su ficha: si lo último que pasó es una entrega, quién y a qué hora
+export function finalDe(f) {
+  const hist = (f && f.historial) || [];
+  const ult = hist[hist.length - 1];
+  if (!ult || !ENTREGADOS.has(Number(ult.estado))) return null;
+  return { final: 'entregado', quien: limpio(ult.quien), hora: String(ult.fecha || '').slice(-5) };
+}
 const json = (s, d) => { if (s == null || s === '') return d; try { return JSON.parse(s) ?? d; } catch { return d; } };
 
 // ── Foto y observación del no entregado (misma regla que el control del motor) ──
@@ -426,20 +434,41 @@ export function contarDirecciones(ruta, ahora) {
   return { total: todas.size, faltan: faltan.size, paq: paqFaltan, en: ahora };
 }
 async function actualizarDirecciones(db, fuente, { fecha, ahora, choferes, leidas }) {
-  for (const [cid, ruta] of Object.entries(leidas)) if (choferes[cid] && ruta) choferes[cid].dir = contarDirecciones(ruta, ahora);
+  const rutas = { ...leidas };
   const libres = MAX_RUTAS - Object.keys(leidas).length;
   const toca = Object.entries(choferes)
     .filter(([cid, c]) => !leidas[cid] && c.camino + (c.planta || 0) > 0 && (!c.dir || ahora - c.dir.en >= DIR_CADA_MS))
     .sort((a, b) => ((a[1].dir && a[1].dir.en) || 0) - ((b[1].dir && b[1].dir.en) || 0))
     .slice(0, Math.max(0, libres));
-  for (const [cid, c] of toca) {
+  for (const [cid] of toca) {
     await fuente.pausa();
-    const ruta = await fuente.ruta(cid);
-    if (ruta) c.dir = contarDirecciones(ruta, ahora);
+    rutas[cid] = await fuente.ruta(cid);
   }
-  if (toca.length || Object.keys(leidas).length) {
-    await db.prepare('UPDATE torre_dia SET choferes = ? WHERE fecha = ?').bind(JSON.stringify(choferes), fecha).run();
+  for (const [cid, ruta] of Object.entries(rutas)) if (choferes[cid] && ruta) choferes[cid].dir = contarDirecciones(ruta, ahora);
+  if (!Object.keys(rutas).length) return;
+  await db.batch([
+    db.prepare('UPDATE torre_dia SET choferes = ? WHERE fecha = ?').bind(JSON.stringify(choferes), fecha),
+    ...(await cotejarNoEntregados(db, fecha, rutas, choferes)),
+  ]);
+}
+
+// Con la ruta del chofer, cómo siguen sus no entregados: si figura entregado, lo entregó él (2da visita);
+// si ya no está en su ruta, se lo pasaron a otro: se mira la ficha para saber quién y si se entregó.
+async function cotejarNoEntregados(db, fecha, rutas, choferes) {
+  const cids = Object.keys(rutas).filter((cid) => rutas[cid]);
+  if (!cids.length) return [];
+  const { results } = await db.prepare(`SELECT did, cid, final FROM torre_ne WHERE fecha = ? AND cumple NOT IN ('anterior', 'releer')
+                                        AND final IN ('', 'otro') AND cid IN (${cids.map(() => '?').join(',')})`).bind(fecha, ...cids).all();
+  const st = [];
+  for (const n of results) {
+    const e = ((rutas[n.cid] && rutas[n.cid].dataEnvios) || {})[n.did];
+    if (e && ENTREGADOS.has(Number(e.estado_envio))) {
+      st.push(db.prepare("UPDATE torre_ne SET final = 'entregado', final_quien = ? WHERE fecha = ? AND did = ?").bind(choferes[n.cid] ? choferes[n.cid].nombre : '', fecha, n.did));
+    } else if (!e && n.final === '') {
+      st.push(db.prepare("UPDATE torre_ne SET final = 'mirar' WHERE fecha = ? AND did = ?").bind(fecha, n.did));
+    }
   }
+  return st;
 }
 
 // ── CIERRE DEL DÍA ──
@@ -453,11 +482,18 @@ const CIERRE_DIAS = 7;   // días hacia atrás que todavía se cierran
 async function releerFicha(db, fuente, n, revisado) {
   const f = await fuente.ficha(n.did);
   if (!f) return null;   // Lightdata no contestó: sigue en la próxima
+  // Ficha sin historial (rara): no se toca lo que había, solo se marca como mirada
+  if (!(f.historial || []).length) {
+    return db.prepare("UPDATE torre_ne SET revisado = ?, final = CASE WHEN final = 'mirar' THEN 'otro' ELSE final END, cumple = CASE WHEN cumple = 'releer' THEN 'no' ELSE cumple END WHERE fecha = ? AND did = ?")
+      .bind(revisado, n.fecha, n.did);
+  }
   const cl = datosFicha(f, n.did, n.fecha, n.chofer);
   const hora = cl.cumple === 'anterior' ? n.hora : String(cl.hNe.fecha || '').slice(-5) || n.hora;
-  return db.prepare('UPDATE torre_ne SET obs = ?, fotos = ?, cumple = ?, motivo = ?, hora = ?, revisado = ? WHERE fecha = ? AND did = ?')
+  // Cómo terminó: entregado (por él o por otro), o si ya no estaba en su ruta, que lo tiene otro
+  const fin = finalDe(f) || { final: n.final === 'mirar' || n.final === 'otro' ? 'otro' : '', quien: '', hora: '' };
+  return db.prepare('UPDATE torre_ne SET obs = ?, fotos = ?, cumple = ?, motivo = ?, hora = ?, revisado = ?, final = ?, final_quien = ?, final_hora = ? WHERE fecha = ? AND did = ?')
     .bind(JSON.stringify(cl.obs.length ? cl.obs : json(n.obs, [])), JSON.stringify(cl.fotos.length ? cl.fotos : json(n.fotos, [])),
-      cl.cumple, cl.motivo, hora, revisado, n.fecha, n.did);
+      cl.cumple, cl.motivo, hora, revisado, fin.final, fin.quien, fin.hora, n.fecha, n.did);
 }
 
 export async function cierreTorre(db, fuente, ahora = Date.now(), libres = MAX_FICHAS) {
@@ -465,7 +501,7 @@ export async function cierreTorre(db, fuente, ahora = Date.now(), libres = MAX_F
   if (h >= 3 && h < 8) return { cerro: false, motivo: 'fuera de horario' };
   // Primero, los marcados para volver a mirar (por ejemplo, los tomados antes de separar los de otro día)
   if (libres > 0) {
-    const { results: rel } = await db.prepare("SELECT fecha, did, chofer, hora, obs, fotos FROM torre_ne WHERE cumple = 'releer' ORDER BY fecha DESC, detectado LIMIT ?")
+    const { results: rel } = await db.prepare("SELECT fecha, did, chofer, hora, obs, fotos, final FROM torre_ne WHERE cumple = 'releer' OR final = 'mirar' ORDER BY fecha DESC, detectado LIMIT ?")
       .bind(libres).all();
     if (rel.length) {
       const filas = [];
@@ -484,9 +520,10 @@ export async function cierreTorre(db, fuente, ahora = Date.now(), libres = MAX_F
   if (ahora - dia.cierre_intento < MIN_ENTRE_LECTURAS_MS) return { cerro: false, motivo: 'todavía no pasaron 5 minutos' };
   const fecha = dia.fecha;
   await db.prepare("UPDATE torre_dia SET cierre = 'revisando', cierre_intento = ? WHERE fecha = ?").bind(ahora, fecha).run();
-  // Los incompletos y los de otro día (por si el chofer lo volvió a visitar hoy y otra vez no lo entregó)
-  const { results: pend } = await db.prepare(`SELECT fecha, did, chofer, hora, obs, fotos FROM torre_ne WHERE fecha = ? AND cumple != 'si' AND revisado = 0
-                                              ORDER BY detectado LIMIT ?`).bind(fecha, Math.max(0, libres)).all();
+  // Todos los del día: incompletos (por si los completó), de otro día (por si lo volvió a visitar) y cómo
+  // terminó cada uno (si después lo entregó él u otro chofer, ya no cuenta como no entregado)
+  const { results: pend } = await db.prepare(`SELECT fecha, did, chofer, hora, obs, fotos, final FROM torre_ne WHERE fecha = ? AND revisado = 0
+                                              ORDER BY (cumple = 'si'), detectado LIMIT ?`).bind(fecha, Math.max(0, libres)).all();
   const filas = [];
   try {
     for (const n of pend) {
@@ -499,7 +536,7 @@ export async function cierreTorre(db, fuente, ahora = Date.now(), libres = MAX_F
     console.error('Torre de control: cierre', e);
   }
   if (filas.length) await db.batch(filas);
-  const quedan = await db.prepare("SELECT count(*) n FROM torre_ne WHERE fecha = ? AND cumple != 'si' AND revisado = 0").bind(fecha).first();
+  const quedan = await db.prepare('SELECT count(*) n FROM torre_ne WHERE fecha = ? AND revisado = 0').bind(fecha).first();
   if (!quedan.n) {
     await db.prepare("UPDATE torre_dia SET cierre = 'cerrado', cierre_en = ? WHERE fecha = ?").bind(ahora, fecha).run();
     return { cerro: true, fecha, revisados: filas.length };
@@ -533,7 +570,8 @@ function estadoLector(dia, ahora) {
 export function neCorregidos(c, cid, lineas) {
   const del = lineas.filter((x) => x.cid === cid);
   const otros = del.filter((x) => x.cumple === 'anterior' || x.cumple === 'releer').length;
-  const hoy = del.length - otros;
+  // Los que después se entregaron (él en 2da visita, u otro chofer) ya no cuentan como no entregados suyos
+  const hoy = del.filter((x) => x.cumple !== 'anterior' && x.cumple !== 'releer' && x.final !== 'entregado').length;
   return { ne: Math.max(hoy, (Number(c.ne) || 0) - otros), neLightdata: Number(c.ne) || 0 };
 }
 
