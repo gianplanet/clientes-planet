@@ -190,8 +190,8 @@ describe('torre: el lector', () => {
     f.estado.choferes = { 1: ch(1, 0, 0, 1), 2: ch(31, 11, 0, 20), 4: ch(20, 1, 0, 19, { 1: 0 }) };
     await leerTorre(db, f, MEDIODIA + 10 * MIN);
     d = JSON.parse((await db.prepare('SELECT choferes FROM torre_dia WHERE fecha = ?').bind(jornada(MEDIODIA)).first()).choferes);
-    expect(d[4].salidas).toEqual([{ en: MEDIODIA + 5 * MIN, base: 0 }]);
-    expect(d[2].salidas).toEqual([{ en: MEDIODIA, antes: 1, base: 0 }, { en: MEDIODIA + 10 * MIN, base: 11 }]);   // la 2da salida arranca con 11 hechos
+    expect(d[4].salidas).toEqual([{ en: MEDIODIA + 5 * MIN, base: 0, prim: MEDIODIA + 10 * MIN }]);   // primera entrega a los 10 min
+    expect(d[2].salidas).toEqual([{ en: MEDIODIA, antes: 1, base: 0, prim: MEDIODIA + 5 * MIN }, { en: MEDIODIA + 10 * MIN, base: 11 }]);   // la 2da salida arranca con 11 hechos
     expect(d[1]).toMatchObject({ deAyer: 1, salidas: [] });
     const { results } = await db.prepare("SELECT nombre, texto FROM torre_eventos WHERE tipo = 'ini' ORDER BY id").all();
     expect(results.map((x) => x.texto)).toEqual(['puso 20 paquetes en camino', 'salió a repartir (20 en camino)']);

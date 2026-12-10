@@ -325,6 +325,9 @@ export async function leerTorre(db, fuente, ahora = Date.now(), { fichas = true 
         c.salidas = [...c.salidas, { en: ahora, base: (a.ent || 0) + (a.ne || 0) }].slice(-5);
         if (!(a.planta != null && salieron > 0)) eventos.push([cid, nombre, 'ini', `salió a repartir (${c.camino} en camino)`]);
       }
+      // Primera entrega (o no entregado) de la salida: desde ahí se mide su ritmo (no cuenta el viaje a la zona)
+      const ult = c.salidas[c.salidas.length - 1];
+      if (trabajo && ult && !ult.prim) c.salidas = [...c.salidas.slice(0, -1), { ...ult, prim: ahora }];
     }
     choferes[cid] = c;
     enLectura.add(cid);
