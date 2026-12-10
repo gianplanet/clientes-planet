@@ -334,7 +334,7 @@ export async function leerTorre(db, fuente, ahora = Date.now(), { fichas = true 
     enLectura.add(cid);
   }
   // Los que ya no aparecen en En mano RUT siguen en el día con sus últimos números
-  for (const [cid, a] of Object.entries(ant)) if (!choferes[cid]) choferes[cid] = a;
+  for (const [cid, a] of Object.entries(ant)) if (!choferes[cid] && !noEsChofer(a.nombre)) choferes[cid] = a;
 
   const lista = Object.values(choferes);
   const actuales = [...enLectura].map((cid) => choferes[cid]);
