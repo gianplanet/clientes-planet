@@ -84,6 +84,25 @@ export function zonaLimpia(z) {
   return { zona, region: zona.replace(/\s*\d.*$/, '').trim() || zona };
 }
 const num = (d, k) => { const n = Number(d[k]); return Number.isFinite(n) ? n : 0; };
+
+// ── Estados de En mano RUT ──
+// Cada columna es un estado de Lightdata (cuántos paquetes del chofer hay en ese estado) y se suman al
+// total de asignados. 103 y 102 son los totales de entregados y no entregados que arma Lightdata.
+const EN_CAMINO = ['2', '11', '12'];   // al destinatario, 2da visita, reprogramado
+const EN_PLANTA = ['0', '1'];          // retirado, en planta de procesamiento: el chofer no los puso en camino
+const DETALLE = {                      // lo que se muestra en el detalle del chofer
+  planta: '1', retirado: '0', camino: '2', camino2: '11', reprogramado: '12', ent: '5', ent2: '9', pickup: '16',
+  ne: '6', ne2: '10', rechazado: '15', noVisitado: '13', devolviendo: '3', devuelto: '14', cancelado: '8',
+};
+const enCaminoDe = (d) => EN_CAMINO.reduce((t, k) => t + num(d, k), 0);
+const enPlantaDe = (d) => EN_PLANTA.reduce((t, k) => t + num(d, k), 0);
+function estadosDe(d) {
+  const o = {};
+  for (const [k, col] of Object.entries(DETALLE)) { const n = num(d, col); if (n) o[k] = n; }
+  return o;
+}
+// Estados de un envío en la ruta (Ruteate): los que todavía le faltan visitar
+const PENDIENTES_RUTA = new Set([0, 1, 2, 11, 12]);
 const json = (s, d) => { if (s == null || s === '') return d; try { return JSON.parse(s) ?? d; } catch { return d; } };
 
 // ── Foto y observación del no entregado (misma regla que el control del motor) ──
@@ -231,22 +250,25 @@ export async function leerTorre(db, fuente, ahora = Date.now(), { fichas = true 
     if (num(d, '50') === 0 && ant[cid] && ant[cid].asig > 0) { choferes[cid] = ant[cid]; continue; }
     const c = {
       nombre, tipo: tipoDe(nombre),
-      asig: num(d, '50'), camino: num(d, '2'), ent: num(d, '103'), ne: num(d, '102'), pend: num(d, '93'),
+      asig: num(d, '50'), camino: enCaminoDe(d), planta: enPlantaDe(d), ent: num(d, '103'), ne: num(d, '102'), pend: num(d, '93'),
+      est: estadosDe(d),
       inicio: limpio(d['19']), fin: limpio(d['20']), ordenada: limpio(d['51']),
       gps: d['98'] == null ? null : num(d, '98'),
       vel: d['99'] == null ? null : Math.round(num(d, '99') * 10) / 10,
-      bat: d['101'] == null ? null : Math.round(num(d, '101')),
       envios: ((r.dataEnvios || {})[cid] || []).length,
     };
     const a = ant[cid];
     if (!c.asig && !a) continue;
     c.ultimo = (a && a.ultimo) || 0;
     c.primer = (a && a.primer) || 0;
+    if (a && a.dir) c.dir = a.dir;   // direcciones: se actualizan cuando se lee su ruta
     if (a) {
       if (c.ent !== a.ent || c.ne !== a.ne || c.camino !== a.camino) c.ultimo = ahora;
       if (!c.primer && (c.ent > a.ent || c.ne > a.ne)) c.primer = ahora;
       if (c.ent > a.ent) eventos.push([cid, nombre, 'ent', `entregó ${c.ent - a.ent}`]);
       if (c.ne > a.ne) eventos.push([cid, nombre, 'ne', c.ne - a.ne === 1 ? '1 no entregado' : `${c.ne - a.ne} no entregados`]);
+      const salieron = Math.min((a.planta || 0) - c.planta, c.camino - (a.camino || 0));
+      if (a.planta != null && salieron > 0) eventos.push([cid, nombre, 'ini', `puso ${salieron} ${salieron === 1 ? 'paquete' : 'paquetes'} en camino`]);
       if (c.inicio && !a.inicio) eventos.push([cid, nombre, 'ini', `tocó iniciar ruta en la app (${c.inicio.slice(0, 5)})`]);
       if (c.fin && !a.fin) eventos.push([cid, nombre, 'fin', `tocó terminar ruta en la app (${c.fin.slice(0, 5)})`]);
     }
@@ -284,11 +306,16 @@ export async function leerTorre(db, fuente, ahora = Date.now(), { fichas = true 
     await db.prepare('UPDATE torre_dia SET pendientes = ? WHERE fecha = ?').bind(JSON.stringify(pend), fecha).run();
     return { leyo: true, choferes: lista.length, eventos: eventos.length };
   }
-  let fichasUsadas = 0;
+  let fichasUsadas = 0, leidas = {};
   try {
-    fichasUsadas = await buscarNoEntregados(db, fuente, { fecha, ahora, ant, choferes, antes });
+    ({ fichas: fichasUsadas, leidas } = await buscarNoEntregados(db, fuente, { fecha, ahora, ant, choferes, antes }));
   } catch (e) {
     await db.prepare('UPDATE torre_dia SET mensaje = ? WHERE fecha = ?').bind('No se pudieron traer fichas de no entregados: ' + texto(e.message, 120), fecha).run();
+  }
+  try {
+    await actualizarDirecciones(db, fuente, { fecha, ahora, choferes, leidas });
+  } catch (e) {
+    console.error('Torre de control: direcciones', e);
   }
   try {
     await avanzarZonas(db, fuente, { fecha, ahora, choferes, antes });
@@ -340,7 +367,7 @@ async function buscarNoEntregados(db, fuente, { fecha, ahora, ant, choferes, ant
   const repaso = Object.keys(choferes).filter((cid) => choferes[cid].ne > 0 && !revisados.has(cid) && !urgentes.includes(cid)).slice(0, REPASO);
   const aMirar = [...urgentes, ...repaso].slice(0, MAX_RUTAS);
   const pendientes = new Set(urgentes.slice(MAX_RUTAS));
-  if (!aMirar.length) return 0;
+  if (!aMirar.length) return { fichas: 0, leidas: {} };
 
   const { results } = await db.prepare('SELECT did FROM torre_ne WHERE fecha = ?').bind(fecha).all();
   const conocidos = new Set(results.map((x) => String(x.did)));
@@ -348,9 +375,11 @@ async function buscarNoEntregados(db, fuente, { fecha, ahora, ant, choferes, ant
   const desdeHora = antes.ultima ? hhmm(antes.ultima) : '';
   const filas = [];
   let fichas = 0;
+  const leidas = {};
   for (const cid of aMirar) {
     await fuente.pausa();
     const ruta = await fuente.ruta(cid);
+    leidas[cid] = ruta;
     let quedaron = false;
     for (const [did, e] of Object.entries((ruta && ruta.dataEnvios) || {})) {
       const estado = ESTADOS_NE[Number(e.estado_envio)];
@@ -376,7 +405,41 @@ async function buscarNoEntregados(db, fuente, { fecha, ahora, ant, choferes, ant
   filas.push(db.prepare('UPDATE torre_dia SET revisados = ?, pendientes = ? WHERE fecha = ?')
     .bind(JSON.stringify([...revisados]), JSON.stringify([...pendientes]), fecha));
   await db.batch(filas);
-  return fichas;
+  return { fichas, leidas };
+}
+
+// ── Direcciones que le faltan a cada chofer ──
+// En mano RUT cuenta paquetes; varios pueden ir a la misma dirección. La ruta del chofer (Ruteate)
+// trae cada envío con su dirección y estado. Se aprovechan las rutas que ya se leyeron para los no
+// entregados y se completa hasta MAX_RUTAS por lectura con los que hace más que no se miran
+// (cada chofer, más o menos cada 30-40 minutos).
+const DIR_CADA_MS = 30 * 60000;
+export function contarDirecciones(ruta, ahora) {
+  const todas = new Set(), faltan = new Set();
+  let paqFaltan = 0;
+  for (const e of Object.values((ruta && ruta.dataEnvios) || {})) {
+    const dir = norm(direccionCompleta(limpio(e.direccion) || limpio(`${e.calle || ''} ${e.numeracion || ''}`), e.localidad));
+    if (!dir) continue;
+    todas.add(dir);
+    if (PENDIENTES_RUTA.has(Number(e.estado_envio))) { faltan.add(dir); paqFaltan++; }
+  }
+  return { total: todas.size, faltan: faltan.size, paq: paqFaltan, en: ahora };
+}
+async function actualizarDirecciones(db, fuente, { fecha, ahora, choferes, leidas }) {
+  for (const [cid, ruta] of Object.entries(leidas)) if (choferes[cid] && ruta) choferes[cid].dir = contarDirecciones(ruta, ahora);
+  const libres = MAX_RUTAS - Object.keys(leidas).length;
+  const toca = Object.entries(choferes)
+    .filter(([cid, c]) => !leidas[cid] && c.camino + (c.planta || 0) > 0 && (!c.dir || ahora - c.dir.en >= DIR_CADA_MS))
+    .sort((a, b) => ((a[1].dir && a[1].dir.en) || 0) - ((b[1].dir && b[1].dir.en) || 0))
+    .slice(0, Math.max(0, libres));
+  for (const [cid, c] of toca) {
+    await fuente.pausa();
+    const ruta = await fuente.ruta(cid);
+    if (ruta) c.dir = contarDirecciones(ruta, ahora);
+  }
+  if (toca.length || Object.keys(leidas).length) {
+    await db.prepare('UPDATE torre_dia SET choferes = ? WHERE fecha = ?').bind(JSON.stringify(choferes), fecha).run();
+  }
 }
 
 // ── CIERRE DEL DÍA ──

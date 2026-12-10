@@ -134,6 +134,44 @@ describe('torre: el lector', () => {
     for (let i = 0; i < 4; i++) expect((await leerTorre(db, f, MEDIODIA + i * 5 * MIN)).leyo).toBe(true);
   });
 
+  it('lee los estados como vienen: en camino suma 2da visita y reprogramado; aparte, lo que está en planta', async () => {
+    // Columnas: 1 en planta, 2 en camino, 11 en camino 2da visita, 12 en camino reprogramado, 5 entregado, 6 no entregado
+    const f = falso({ choferes: { 1: ch(60, 2, 16, 2, { 1: 39, 11: 3, 12: 1, 5: 2, 6: 11, 10: 5 }) } });
+    await leerTorre(db, f, MEDIODIA);
+    let c = JSON.parse((await db.prepare('SELECT choferes FROM torre_dia').first()).choferes)[1];
+    expect(c).toMatchObject({ camino: 6, planta: 39, est: { planta: 39, camino: 2, camino2: 3, reprogramado: 1, ent: 2, ne: 11, ne2: 5 } });
+    expect(c.bat).toBeUndefined();   // la batería ya no se usa
+    // Toca iniciar ruta: los de planta pasan a en camino
+    f.estado.choferes = { 1: ch(60, 2, 16, 41, { 1: 0, 11: 3, 12: 1 }) };
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    c = JSON.parse((await db.prepare('SELECT choferes FROM torre_dia').first()).choferes)[1];
+    expect(c).toMatchObject({ camino: 45, planta: 0 });
+    const ev = await db.prepare("SELECT texto FROM torre_eventos WHERE tipo = 'ini'").first();
+    expect(ev.texto).toBe('puso 39 paquetes en camino');
+  });
+
+  it('cuenta las direcciones que le faltan con la ruta del chofer, sin pasarse de 8 rutas por lectura', async () => {
+    const ruta = {
+      1: { estado_envio: '5', direccion: 'Mitre 100', localidad: 'Quilmes' },
+      2: { estado_envio: '2', direccion: 'Lavalle 5', localidad: 'Quilmes' },
+      3: { estado_envio: '2', direccion: 'Lavalle 5, Quilmes', localidad: 'Quilmes' },   // misma dirección
+      4: { estado_envio: '11', direccion: 'Rivadavia 9', localidad: 'Bernal' },
+    };
+    const choferes = {}, rutas = {};
+    for (let i = 1; i <= 10; i++) { choferes[i] = ch(4, 1, 0, 3); rutas[i] = ruta; }
+    const nombres = Object.fromEntries(Object.keys(choferes).map((i) => [i, 'Chofer ' + i]));
+    const f = falso({ choferes, rutas, nombres });
+    await leerTorre(db, f, MEDIODIA);
+    expect(f.pedidos.ruta).toBe(8);
+    const dia = JSON.parse((await db.prepare('SELECT choferes FROM torre_dia').first()).choferes);
+    expect(dia[1].dir).toMatchObject({ total: 3, faltan: 2, paq: 3 });
+    // La siguiente: los 2 que faltaban; los demás recién en 30 minutos
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    expect(f.pedidos.ruta).toBe(10);
+    await leerTorre(db, f, MEDIODIA + 10 * MIN);
+    expect(f.pedidos.ruta).toBe(10);
+  });
+
   it('si Lightdata pide esperar, lo anota y no rompe nada', async () => {
     const f = falso({ choferes: {} });
     f.enMano = async () => ({ estado: false });
@@ -157,10 +195,10 @@ describe('torre: no entregados', () => {
       fichas: { 111: fichaCompleta },
     });
     await leerTorre(db, f, MEDIODIA);
-    expect(f.pedidos.ruta).toBe(0);                                         // nadie tenía no entregados
+    expect(f.pedidos).toMatchObject({ ruta: 2, ficha: 0 });                 // las rutas, para contar direcciones; ninguna ficha
     f.estado.choferes = { 1: ch(40, 10, 1, 29), 2: ch(30, 6, 0, 24) };
     await leerTorre(db, f, MEDIODIA + 5 * MIN);
-    expect(f.pedidos).toMatchObject({ ruta: 1, ficha: 1 });                 // solo Lucas, solo el no entregado
+    expect(f.pedidos).toMatchObject({ ruta: 3, ficha: 1 });                 // solo Lucas, solo el no entregado
     const ne = await db.prepare('SELECT * FROM torre_ne').first();
     expect(ne).toMatchObject({ did: '111', cid: '1', chofer: 'Lucas Roa', estado: 'No entregado', direccion: 'Mitre 100', hora: '12:03', cumple: 'si', nuevo: 1 });
     expect(JSON.parse(ne.fotos)).toEqual(['https://files.lightdata.app/upload/12/envios/111/img_1.jpg']);
@@ -168,12 +206,12 @@ describe('torre: no entregados', () => {
     // En la lectura siguiente no se vuelve a pedir
     f.estado.choferes = { 1: ch(40, 11, 1, 28), 2: ch(30, 6, 0, 24) };
     await leerTorre(db, f, MEDIODIA + 10 * MIN);
-    expect(f.pedidos).toMatchObject({ ruta: 1, ficha: 1 });
+    expect(f.pedidos).toMatchObject({ ruta: 3, ficha: 1 });
   });
 
   it('los no entregados que ya estaban se repasan de a poco', async () => {
     const choferes = {};
-    for (let i = 1; i <= 7; i++) choferes[i] = ch(20, 5, 1, 14);
+    for (let i = 1; i <= 7; i++) choferes[i] = ch(20, 19, 1, 0);   // sin paquetes en camino: no se miran direcciones
     const nombres = Object.fromEntries(Object.keys(choferes).map((i) => [i, 'Chofer ' + i]));
     const f = falso({ choferes, nombres });
     await leerTorre(db, f, MEDIODIA);

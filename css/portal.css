@@ -1462,7 +1462,14 @@ body {
 .tc-sub { font-size: 12px; color: var(--text-muted); }
 .tc-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--card-border); min-width: 110px; }
 .tc-bar i { display: block; }
-.tc-bat { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tc-ruta { display: flex; align-items: center; gap: 8px; }
+.tc-bar-ruta { flex: 1; height: 12px; border-radius: 6px; }
+.tc-b-camino { background: var(--info-text); opacity: .35; }
+.tc-b-planta { background: repeating-linear-gradient(45deg, var(--text-muted) 0 3px, transparent 3px 6px); opacity: .6; }
+.tc-pct { font-size: 15px; min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+.tc-big { font-size: 18px; font-variant-numeric: tabular-nums; }
+.tc-estados { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 10px; font-size: 13px; }
+.tc-estado b { font-size: 15px; margin-right: 2px; font-variant-numeric: tabular-nums; }
 .tc-chip { display: inline-block; border-radius: 20px; padding: 2px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .tc-ok { background: var(--success-bg); color: var(--success-text); }
 .tc-mal { background: var(--danger-bg); color: var(--danger-text); }
