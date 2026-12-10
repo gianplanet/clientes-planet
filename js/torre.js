@@ -84,22 +84,26 @@ const tcHoyEnCamino = c => c.camino - (c.deAyer || 0);
 function tcSalidas(c) {
   if (c.salidas && c.salidas.length) return c.salidas;
   if (tcHoyEnCamino(c) > 0) return [{ en: c.primer || tcD.desde, antes: c.primer ? 0 : 1 }];
-  return c.primer ? [{ en: c.primer }] : [];
+  return [];
 }
-const tcSalio = c => tcSalidas(c).length > 0 || c.ent > 0;
+// Salió: puso paquetes de hoy en camino (o entregó de lo que tenía en camino). Las logísticas no usan
+// "en camino": cuentan como salidas cuando entregan.
+const tcSalio = c => tcSalidas(c).length > 0 || !!c.primer || (c.tipo === 'logistica' && c.ent > 0);
 const tcHoraAR = (ms = tcD ? tcD.ahora : Date.now()) => { const d = new Date(ms - 3 * 3600000); return d.getUTCHours() + d.getUTCMinutes() / 60; };
 // Un chofer puede salir más de una vez (por ejemplo, lo que quedó de ayer a la mañana y su ruta al mediodía).
 // El turno, el ritmo y "sin entregas" se miden con la salida en curso (la última).
 // Los que tienen turno fijo (se elige en su ficha) van siempre a ese grupo; el resto, por la hora de su última salida.
-const TC_TURNOS = [['Mañana', 'salieron antes de las 11'], ['Mediodía', 'turno fijo, o salieron de 11 a 14'], ['Tarde', 'turno fijo, o salieron desde las 14'], ['Todavía no salió', 'con paquetes, sin salir'], ['Sin reparto hoy', 'solo pendientes de días anteriores']];
+const TC_TURNOS = [['Mañana', 'salieron antes de las 11'], ['Mediodía', 'turno fijo, o salieron de 11 a 14'], ['Tarde', 'turno fijo, o salieron desde las 14'], ['Logísticas', 'logísticas y mensajerías (no usan en camino)'], ['Reintentos', 'solo tienen no entregados reasignados y los entregan sin ponerlos en camino'], ['Todavía no salió', 'con paquetes, sin salir'], ['Sin reparto hoy', 'solo pendientes de días anteriores']];
 const TC_INICIO_TURNO = { Mañana: 0, Mediodía: 11, Tarde: 14 };
 const tcTurnoFijo = c => (tcD.turnos || {})[c.id] || '';
 const tcUltimaSalida = c => tcSalidas(c).slice(-1)[0] || null;
 const tcTurnoDeHora = h => h < 11 ? 'Mañana' : h < 14 ? 'Mediodía' : 'Tarde';
 function tcTurnoDe(c) {
   const s = tcUltimaSalida(c);
-  if (!s && !(c.planta > 0) && !(c.camino > 0)) return 'Sin reparto hoy';
+  // Sin salida y sin nada en camino ni en planta: si igual entrega (no entregados reasignados), es un reintento
+  if (!s && !(c.planta > 0) && !(c.camino > 0) && !(c.tipo === 'logistica' && c.ent > 0)) return c.ent > 0 ? 'Reintentos' : 'Sin reparto hoy';
   if (tcTurnoFijo(c)) return tcTurnoFijo(c);
+  if (c.tipo === 'logistica') return 'Logísticas';
   if (s) return tcTurnoDeHora(s.antes ? 0 : tcHoraAR(s.en));
   return 'Todavía no salió';
 }
@@ -161,7 +165,7 @@ function tcEstado(c) {
   // Lo primero: todo tiene que estar en camino. Lo que sigue en planta es que no tocó iniciar ruta.
   if (c.planta > 0) return tcSalio(c) ? ['Con paquetes en planta', 'tc-mal'] : ['No inició ruta', tcHoraAR() >= 10 ? 'tc-mal' : 'tc-info'];
   if (!c.camino) {
-    if (!tcSalio(c)) return c.ne ? ['Sin reparto hoy', 'tc-info'] : ['Sin salir', 'tc-info'];
+    if (!tcSalio(c)) return c.ent > 0 && c.tipo !== 'logistica' ? ['Reintentos', 'tc-info'] : c.ne ? ['Sin reparto hoy', 'tc-info'] : ['Sin salir', 'tc-info'];
     // Volvió de una salida anterior a su turno fijo: todavía le falta salir con su ruta
     if (tcFaltaSuTurno(c)) return [`Volvió · sale ${tcTurnoFijo(c) === 'Tarde' ? 'a la tarde' : 'al mediodía'}`, 'tc-info'];
     return [tcSalidas(c).length > 1 ? `Terminó (${tcSalidas(c).length} salidas)` : 'Terminó', 'tc-ok'];

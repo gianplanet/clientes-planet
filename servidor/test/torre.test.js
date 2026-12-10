@@ -237,6 +237,8 @@ describe('torre: el lector', () => {
     await leerTorre(db, f, MEDIODIA);
     f.estado.choferes = { 1: ch(3, 0, 2, 0) };   // sube el no entregado sin bajar el en camino
     await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    f.estado.choferes = { 1: ch(3, 1, 2, 0) };   // le marcan un entregado desde la oficina, sin nada en camino
+    await leerTorre(db, f, MEDIODIA + 10 * MIN);
     const c = JSON.parse((await db.prepare('SELECT choferes FROM torre_dia').first()).choferes)[1];
     expect(c).toMatchObject({ salidas: [], primer: 0 });
   });
