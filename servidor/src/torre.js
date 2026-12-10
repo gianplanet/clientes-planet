@@ -147,12 +147,21 @@ function deLaJornada(fechaHora, fecha) {
 }
 // Lo que importa de la ficha de un no entregado. Si el último no entregado es de otro día (un paquete
 // reprogramado que volvió a la ruta), queda como 'anterior': no cuenta para hoy ni genera alerta.
+export const ajeno = (quien, chofer) => !!limpio(quien) && norm(quien) !== 'sistema' && norm(quien) !== norm(chofer);
+// No son no entregados del chofer: de otro día, cargados por otra persona, o todavía por volver a mirar
+export const NE_NO_SUYOS = ['anterior', 'ajeno', 'releer'];
 export function datosFicha(f, did, fecha, chofer) {
   const hist = (f.historial || []).filter((x) => ESTADOS_NE[Number(x.estado)]);
   const hNe = hist[hist.length - 1] || {};
   const fotos = (f.imagenes || []).filter((i) => i && i.nombre).slice(0, 4).map((i) => urlFoto(did, i.nombre));
   if (hNe.fecha && !deLaJornada(hNe.fecha, fecha)) {
     return { hNe, fotos, cumple: 'anterior', motivo: `no entregado del ${String(hNe.fecha).slice(0, 5)}: vino de otro día`, obs: [] };
+  }
+  // Lo cargó otra persona (por ejemplo, alguien de la oficina al asignarle paquetes que ya estaban no
+  // entregados): no es un no entregado del chofer. Queda aparte para revisar qué pasó con el paquete.
+  // "Sistema" no cuenta como otra persona: así entran los de las logísticas.
+  if (ajeno(hNe.quien, chofer)) {
+    return { hNe, fotos, cumple: 'ajeno', motivo: `lo cargó ${limpio(hNe.quien)}`, obs: [] };
   }
   return { hNe, fotos, ...clasificar(f, `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`, chofer) };
 }
@@ -298,18 +307,19 @@ export async function leerTorre(db, fuente, ahora = Date.now(), { fichas = true 
     if (!c.deAyer) delete c.deAyer;
     if (a) {
       if (c.ent !== a.ent || c.ne !== a.ne || c.camino !== a.camino) c.ultimo = ahora;
-      if (!c.primer && (c.ent > a.ent || c.ne > a.ne)) c.primer = ahora;
+      // Trabajó: entregó, o marcó un no entregado de lo que tenía en camino (si sube el no entregado sin bajar
+      // el en camino, es que le reasignaron un no entregado viejo: eso no es salir)
+      const trabajo = c.ent > a.ent || (c.ne > a.ne && c.camino < a.camino);
+      if (!c.primer && trabajo) c.primer = ahora;
       if (c.ent > a.ent) eventos.push([cid, nombre, 'ent', `entregó ${c.ent - a.ent}`]);
       if (c.ne > a.ne) eventos.push([cid, nombre, 'ne', c.ne - a.ne === 1 ? '1 no entregado' : `${c.ne - a.ne} no entregados`]);
       const salieron = Math.min((a.planta || 0) - c.planta, c.camino - (a.camino || 0));
       if (a.planta != null && salieron > 0) eventos.push([cid, nombre, 'ini', `puso ${salieron} ${salieron === 1 ? 'paquete' : 'paquetes'} en camino`]);
       const hoyAntes = (a.camino || 0) - (a.deAyer || 0), hoyAhora = c.camino - (c.deAyer || 0);
-      if ((hoyAntes <= 0 && hoyAhora > 0) || (!c.salidas.length && (c.ent > a.ent || c.ne > a.ne))) {
+      if ((hoyAntes <= 0 && hoyAhora > 0) || (!c.salidas.length && trabajo)) {
         c.salidas = [...c.salidas, { en: ahora, base: (a.ent || 0) + (a.ne || 0) }].slice(-5);
         if (!(a.planta != null && salieron > 0)) eventos.push([cid, nombre, 'ini', `salió a repartir (${c.camino} en camino)`]);
       }
-      if (c.inicio && !a.inicio) eventos.push([cid, nombre, 'ini', `tocó iniciar ruta en la app (${c.inicio.slice(0, 5)})`]);
-      if (c.fin && !a.fin) eventos.push([cid, nombre, 'fin', `tocó terminar ruta en la app (${c.fin.slice(0, 5)})`]);
     }
     choferes[cid] = c;
     enLectura.add(cid);
@@ -437,7 +447,7 @@ async function buscarNoEntregados(db, fuente, { fecha, ahora, ant, choferes, ant
                              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .bind(fecha, String(did), cid, chofer, estado, dir, limpio(e.localidad), limpio(e.cliente), hora, limpio(hNe.quien),
           String(hNe.ilat || ''), String(hNe.ilong || ''), JSON.stringify(cl.obs), JSON.stringify(cl.fotos),
-          cl.cumple, cl.motivo, cl.cumple !== 'anterior' && subio.includes(cid) && !!desdeHora && hora >= desdeHora ? 1 : 0, ahora));
+          cl.cumple, cl.motivo, !NE_NO_SUYOS.includes(cl.cumple) && subio.includes(cid) && !!desdeHora && hora >= desdeHora ? 1 : 0, ahora));
     }
     if (quedaron) pendientes.add(cid); else revisados.add(cid);
   }
@@ -600,9 +610,9 @@ function estadoLector(dia, ahora) {
 // lineas: filas de torre_ne del día (con los de otro día).
 export function neCorregidos(c, cid, lineas) {
   const del = lineas.filter((x) => x.cid === cid);
-  const otros = del.filter((x) => x.cumple === 'anterior' || x.cumple === 'releer').length;
+  const otros = del.filter((x) => NE_NO_SUYOS.includes(x.cumple)).length;
   // Los que después se entregaron (él en 2da visita, u otro chofer) ya no cuentan como no entregados suyos
-  const hoy = del.filter((x) => x.cumple !== 'anterior' && x.cumple !== 'releer' && x.final !== 'entregado').length;
+  const hoy = del.filter((x) => !NE_NO_SUYOS.includes(x.cumple) && x.final !== 'entregado').length;
   return { ne: Math.max(hoy, (Number(c.ne) || 0) - otros), neLightdata: Number(c.ne) || 0 };
 }
 
@@ -625,7 +635,7 @@ export async function datosTorre(db, me, p) {
   ]);
   const d = dia.results[0] || null;
   const zonas = json(d && d.zonas, {});
-  const fuera = new Set(['anterior', 'releer']);
+  const fuera = new Set(NE_NO_SUYOS);
   const neHoy = ne.results.filter((x) => !fuera.has(x.cumple));
   const choferes = Object.entries(json(d && d.choferes, {})).map(([id, c]) => ({ id, ...c, ...neCorregidos(c, id, ne.results),
     zona: (zonas[id] && zonas[id].zona) || '', region: (zonas[id] && zonas[id].region) || '' }));
@@ -642,7 +652,9 @@ export async function datosTorre(db, me, p) {
     choferes,
     eventos: ev.results,
     ne: neHoy.map((x) => ({ ...x, obs: json(x.obs, []), fotos: json(x.fotos, []) })),
-    neOtroDia: ne.results.length - neHoy.length,
+    neOtroDia: ne.results.filter((x) => x.cumple === 'anterior' || x.cumple === 'releer').length,
+    // Cargados por otra persona (no son del chofer): aparte, para revisar qué pasó con el paquete
+    neAjenos: ne.results.filter((x) => x.cumple === 'ajeno').map((x) => ({ ...x, obs: json(x.obs, []), fotos: json(x.fotos, []) })),
     // Hoy: las de ahora. Un día anterior: las que quedaron guardadas ese día.
     asignaciones: fecha === hoy ? Object.fromEntries(asig.results.map((a) => [a.cid, a.usuario])) : json(d && d.asignaciones, {}),
     alertas: Object.fromEntries(ale.results.map((a) => [a.alerta, a])),

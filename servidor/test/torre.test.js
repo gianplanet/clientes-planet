@@ -197,6 +197,42 @@ describe('torre: el lector', () => {
     expect(results.map((x) => x.texto)).toEqual(['puso 20 paquetes en camino', 'salió a repartir (20 en camino)']);
   });
 
+  it('un no entregado que cargó otra persona no cuenta para el chofer; "Sistema" sí (logísticas)', async () => {
+    const fichaCompleta = {
+      historial: [{ estado: '6', fecha: '04/12/2026 12:03', quien: 'Lucas Roa' }],
+      Observaciones: [{ fecha: '04/12/2026 12:03', observacion: 'nadie en domicilio', quien: 'Lucas Roa' }],
+      imagenes: [{ nombre: 'img_1.jpg' }],
+    };
+    const deOtro = { ...fichaCompleta, historial: [{ estado: '6', fecha: '04/12/2026 09:09', quien: 'Facundo Pilotti' }] };
+    const deSistema = { ...fichaCompleta, historial: [{ estado: '6', fecha: '04/12/2026 11:00', quien: 'Sistema' }] };
+    const f = falso({
+      choferes: { 1: ch(40, 10, 0, 30) },
+      rutas: { 1: { 501: { estado_envio: '6' }, 502: { estado_envio: '6' }, 503: { estado_envio: '6' } } },
+      fichas: { 501: deOtro, 502: deSistema, 503: fichaCompleta },
+    });
+    await leerTorre(db, f, MEDIODIA);
+    f.estado.choferes = { 1: ch(40, 10, 3, 27) };
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    const { results } = await db.prepare('SELECT did, cumple, motivo FROM torre_ne ORDER BY did').all();
+    expect(results[0]).toEqual({ did: '501', cumple: 'ajeno', motivo: 'lo cargó Facundo Pilotti' });
+    expect(results[1].cumple).not.toBe('ajeno');
+    expect(results[2].cumple).toBe('si');
+    const { torre } = await conTorre();
+    const d = await torre({ action: 'torre_datos', fecha: jornada(MEDIODIA) });
+    expect(d.ne.map((x) => x.did).sort()).toEqual(['502', '503']);
+    expect(d.neAjenos.map((x) => x.did)).toEqual(['501']);
+    expect(d.choferes[0]).toMatchObject({ ne: 2 });
+  });
+
+  it('un no entregado viejo que le reasignan no cuenta como salida', async () => {
+    const f = falso({ choferes: { 1: ch(2, 0, 1, 0) } });
+    await leerTorre(db, f, MEDIODIA);
+    f.estado.choferes = { 1: ch(3, 0, 2, 0) };   // sube el no entregado sin bajar el en camino
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    const c = JSON.parse((await db.prepare('SELECT choferes FROM torre_dia').first()).choferes)[1];
+    expect(c).toMatchObject({ salidas: [], primer: 0 });
+  });
+
   it('el turno fijo de cada chofer se guarda, se ve en los datos y se puede sacar', async () => {
     const { torre, nume } = await conTorre();
     expect((await torre({ action: 'torre_turno', cid: '1', turno: 'Mediodía', nombre: 'Lucas Roa' })).ok).toBe(true);

@@ -12,6 +12,8 @@ let tcZona = 'todas';           // todas | R:<región> | Z:<zona>
 let tcFiltro = 'todos';         // todos | calle | alerta | bajo
 let tcTurno = 'todos';          // todos (sin los que no tienen reparto hoy) | Mañana | Mediodía | Tarde | Todavía no salió | Sin reparto hoy
 let tcAgrupar = 'zona';         // zona | turno
+let tcBuscar = '';              // buscador de chofer por nombre
+let tcVerFiltros = false;       // panel de filtros abierto
 let tcAleVista = 'abiertas';    // abiertas | curso | resueltas
 let tcSoloMias = false;
 let tcNeFiltro = 'todos';
@@ -48,6 +50,7 @@ async function tcCargar() {
   tcPrimera = false;
   tcD = res;
   // Los no entregados que después se entregaron (él en 2da visita, u otro chofer) van aparte: no cuentan
+  tcD.neAjenos = tcD.neAjenos || [];
   tcD.neEntregados = tcD.ne.filter(n => n.final === 'entregado');
   tcD.ne = tcD.ne.filter(n => n.final !== 'entregado');
   tcProxima = res.proxima;
@@ -171,7 +174,7 @@ const tcGrupoDe = c => c.tipo === 'logistica' ? 'Logísticas y mensajerías' : '
 const tcRegionDe = c => c.region || 'Sin zona';
 const tcEnZona = c => tcZona === 'todas' || (tcZona.startsWith('R:') && tcRegionDe(c) === tcZona.slice(2)) || (tcZona.startsWith('Z:') && c.zona === tcZona.slice(2));
 const tcEnTurno = c => !tcEsHoy() || (tcTurno === 'todos' ? tcTurnoDe(c) !== 'Sin reparto hoy' : tcTurnoDe(c) === tcTurno);
-const tcEnVista = c => !(tcVer === 'mios' && tcAsig(c.id) !== tcYo()) && !(tcVer === 'libres' && tcAsig(c.id)) && (tcGrupo === 'todos' || tcGrupoDe(c) === tcGrupo) && tcEnZona(c) && tcEnTurno(c);
+const tcEnVista = c => !(tcVer === 'mios' && tcAsig(c.id) !== tcYo()) && !(tcVer === 'libres' && tcAsig(c.id)) && (tcGrupo === 'todos' || tcGrupoDe(c) === tcGrupo) && tcEnZona(c) && tcEnTurno(c) && (!tcBuscar || normalizar(c.nombre).includes(normalizar(tcBuscar)));
 // Regiones en orden (las que tienen más choferes primero; "Sin zona" al final)
 function tcRegiones(lista) {
   const n = {};
@@ -210,7 +213,7 @@ function tcAlertas() {
       titulo: `Sin entregas hace ${tcMinsDesdeSalida(c)} min: ${c.nombre}`,
       detalle: `Tiene ${tcHoyEnCamino(c)} en camino desde ${tcSalidas(c).slice(-1)[0].antes ? 'antes de ' : ''}las ${tcHora(tcSalidas(c).slice(-1)[0].en)} y ${tcSalidas(c).length > 1 ? 'en esta salida ' : ''}todavía no entregó nada. ¿Está yendo a la zona o no arrancó?` });
     if (e === 'Sin movimiento' || e === 'Parado hace rato') L.push({ id: 'parado' + c.id + '-' + (c.ultimo || 'ini'), cid: c.id, nivel: e === 'Parado hace rato' ? 'alta' : '', orden: 2,
-      titulo: `${e}: ${c.nombre}`, detalle: `Hace ${tcMinsSin(c)} min que no entrega ni marca nada. Le quedan ${c.camino} en camino.${c.fin ? ' (En la app tocó terminar ruta.)' : ''}` });
+      titulo: `${e}: ${c.nombre}`, detalle: `Hace ${tcMinsSin(c)} min que no entrega ni marca nada. Le quedan ${c.camino} en camino.` });
     const ll = tcLlegada(c);
     if (ll && ll.tarde) L.push({ id: 'tarde' + c.id, cid: c.id, nivel: '', orden: 3,
       titulo: `A este ritmo termina a las ${tcHora(ll.eta)}: ${c.nombre}`,
@@ -256,6 +259,7 @@ function tcPintar() {
   $('planet-torre').classList.toggle('tc-pasado', !tcEsHoy());
   tcPintarReloj();
   if (tcResolviendo !== null && tcTab === 'ale') return;   // no pisar lo que se está escribiendo
+  if (tcTab === 'seg' && document.activeElement && document.activeElement.classList.contains('tc-buscar')) { tcPintarLista(); return; }   // no cortar lo que se escribe
   if (tcTab === 'nov' && $('tc-nov-det') && ($('tc-nov-det').value || document.activeElement === $('tc-nov-det'))) return;
   $('tc-cuerpo').innerHTML = { seg: tcVistaSeg, ale: () => tcVistaAle(al), ne: tcVistaNE, nov: tcVistaNov, act: tcVistaAct, res: tcVistaResumen }[tcTab]();
   if (tcTab === 'nov') tcPreviaNov();
@@ -271,18 +275,54 @@ function tcPintarReloj() {
     (p != null ? ` · próxima en ${Math.floor(p / 60)}:${String(p % 60).padStart(2, '0')}` : '');
 }
 
-function tcVistaSeg() {
+// Controles del seguimiento: a la vista solo "Mis choferes / Todos", los turnos y un buscador. El resto
+// (zona, tipo, estado, sin asignar, agrupar) va en "Filtros", y lo que esté puesto se ve como etiqueta con ✕.
+const TC_ESTADOS_FILTRO = [['todos', 'Cualquier estado'], ['planta', 'Con paquetes en planta'], ['calle', 'Con paquetes en camino'], ['tarde', 'No llegan antes de las 21'], ['alerta', 'Parados o sin entregas'], ['bajo', 'Efectividad < 85%']];
+function tcEtiquetasFiltro() {
+  const t = [];
+  if (tcVer === 'libres') t.push(['Sin asignar', "tcVer='todos'"]);
+  if (tcZona !== 'todas') t.push([(tcZona.startsWith('R:') ? 'Región ' : 'Zona ') + tcZona.slice(2), "tcZona='todas'"]);
+  if (tcGrupo !== 'todos') t.push([tcGrupo, "tcGrupo='todos'"]);
+  if (tcFiltro !== 'todos') t.push([(TC_ESTADOS_FILTRO.find(x => x[0] === tcFiltro) || [, tcFiltro])[1], "tcFiltro='todos'"]);
+  if (['Todavía no salió', 'Sin reparto hoy'].includes(tcTurno)) t.push([tcTurno, "tcTurno='todos'"]);
+  if (tcBuscar) t.push([`“${tcBuscar}”`, "tcBuscar=''"]);
+  return t;
+}
+function tcPanelFiltros() {
+  const sel = (label, onchange, opciones, valor) => `<label class="tc-filtro"><span>${label}</span><select onchange="${onchange}">${opciones.map(([v, t]) => `<option value="${esc(v)}" ${valor === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+  const zonas = [['todas', 'Todas las zonas']];
+  tcRegiones(tcD.choferes).forEach(r => {
+    zonas.push(['R:' + r, r === 'Sin zona' ? 'Sin zona' : r + ' (toda la región)']);
+    [...new Set(tcD.choferes.filter(c => tcRegionDe(c) === r && c.zona).map(c => c.zona))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).forEach(z => zonas.push(['Z:' + z, '   ' + z]));
+  });
+  return `<div class="tc-filtros">
+    ${sel('Zona', 'tcZona=this.value;tcPintar()', zonas, tcZona)}
+    ${sel('Estado', 'tcFiltro=this.value;tcPintar()', TC_ESTADOS_FILTRO, tcFiltro)}
+    ${tcEsHoy() ? sel('Turno', 'tcTurno=this.value;tcPintar()', [['todos', 'Todos (con reparto hoy)'], ...TC_TURNOS.map(t => [t[0], t[0]])], tcTurno) : ''}
+    ${sel('Quién lo sigue', 'tcVer=this.value;tcPintar()', [['mios', 'Mis choferes'], ['todos', 'Todos'], ['libres', 'Sin asignar']], tcVer)}
+    ${sel('Tipo', 'tcGrupo=this.value;tcPintar()', [['todos', 'Choferes y logísticas'], ['Choferes', 'Choferes'], ['Logísticas y mensajerías', 'Logísticas y mensajerías']], tcGrupo)}
+    ${sel('Agrupar', 'tcAgrupar=this.value;tcPintar()', [['zona', 'Por zona'], ['turno', 'Por turno']], tcAgrupar)}
+    <button class="tc-mini" onclick="tcVer='todos';tcZona='todas';tcGrupo='todos';tcFiltro='todos';tcTurno='todos';tcBuscar='';tcPintar()">Limpiar filtros</button></div>`;
+}
+function tcVistaSeg(soloLista) {
   const n = f => tcD.choferes.filter(c => f(c) && tcEnZona(c) && tcEnTurno(c)).length;
-  const vv = [['mios', 'Mis choferes', n(c => tcAsig(c.id) === tcYo())], ['libres', 'Sin asignar', n(c => !tcAsig(c.id))], ['todos', 'Todos', n(() => true)]];
+  const vv = [['mios', 'Mis choferes', n(c => tcAsig(c.id) === tcYo())], ['todos', 'Todos', n(() => true)]];
   const porTurno = tcAgrupar === 'turno';
   const salidaDe = c => (tcSalidas(c)[0] || {}).en || Infinity;
   const lista = tcD.choferes.filter(c => tcEnVista(c) && tcPasaFiltro(c)).sort((a, b) => porTurno ? salidaDe(a) - salidaDe(b) || a.nombre.localeCompare(b.nombre)
     : (a.zona || '~').localeCompare(b.zona || '~', 'es', { numeric: true }) || (b.camino > 0) - (a.camino > 0) || a.nombre.localeCompare(b.nombre));
   // Turnos: los que salieron a la mañana, al mediodía, a la tarde, los que no salieron y los que hoy no tienen reparto
   const enTurnos = tcD.choferes.filter(c => !(tcVer === 'mios' && tcAsig(c.id) !== tcYo()) && !(tcVer === 'libres' && tcAsig(c.id)) && tcEnZona(c));
-  const turnos = [['todos', 'Todos los turnos', enTurnos.filter(c => tcTurnoDe(c) !== 'Sin reparto hoy').length], ...TC_TURNOS.map(([t, d]) => [t, t, enTurnos.filter(c => tcTurnoDe(c) === t).length, d])];
-  const ctrlTurnos = tcEsHoy() ? `<div class="tc-ctrl">${turnos.map(x => `<button class="client-chip ${tcTurno === x[0] ? 'active' : ''}" onclick="tcTurno='${x[0]}';tcPintar()" ${x[3] ? `title="${x[3]}"` : ''}>${x[1]} <span class="cnt">${x[2]}</span></button>`).join('')}
-    <span class="tc-sep"></span><select onchange="tcAgrupar=this.value;tcPintar()" aria-label="Agrupar"><option value="zona" ${!porTurno ? 'selected' : ''}>Agrupar por zona</option><option value="turno" ${porTurno ? 'selected' : ''}>Agrupar por turno</option></select></div>` : '';
+  // Turnos a la vista: Mañana, Mediodía y Tarde (tocar el que está activo lo saca)
+  const turnos = TC_TURNOS.slice(0, 3).map(([t, d]) => [t, enTurnos.filter(c => tcTurnoDe(c) === t).length, d]);
+  const etiquetas = tcEtiquetasFiltro();
+  const controles = `<div class="tc-ctrl tc-ctrl-seg">
+      <div class="tc-segm">${vv.map(x => `<button class="${tcVer === x[0] || (x[0] === 'todos' && tcVer === 'libres') ? 'active' : ''}" onclick="tcVer='${x[0]}';tcPintar()">${x[1]} <span class="cnt">${x[2]}</span></button>`).join('')}</div>
+      ${tcEsHoy() ? `<div class="tc-segm">${turnos.map(x => `<button class="${tcTurno === x[0] ? 'active' : ''}" title="${x[2]}" onclick="tcTurno=tcTurno==='${x[0]}'?'todos':'${x[0]}';tcPintar()">${x[0]} <span class="cnt">${x[1]}</span></button>`).join('')}</div>` : ''}
+      <input class="tc-buscar" type="search" placeholder="Buscar chofer…" value="${esc(tcBuscar)}" oninput="tcBuscar=this.value;tcPintarLista()" aria-label="Buscar chofer">
+      <button class="tc-mini ${tcVerFiltros || etiquetas.length ? 'p' : ''}" onclick="tcVerFiltros=!tcVerFiltros;tcPintar()">⚙ Filtros${etiquetas.length ? ` (${etiquetas.length})` : ''}</button></div>
+    ${tcVerFiltros ? tcPanelFiltros() : ''}
+    ${etiquetas.length ? `<div class="tc-etiquetas">${etiquetas.map(([t, saca]) => `<span class="tc-etiqueta">${esc(t)}<button onclick="${saca};tcPintar()" aria-label="Sacar filtro">✕</button></span>`).join('')}</div>` : ''}`;
   let cuerpo = '';
   (porTurno ? TC_TURNOS.map(t => t[0]) : tcRegiones(lista)).forEach(g => {
     const del = lista.filter(c => (porTurno ? tcTurnoDe(c) : tcRegionDe(c)) === g);
@@ -290,19 +330,18 @@ function tcVistaSeg() {
     const e = del.reduce((t, c) => t + c.ent, 0), x = del.reduce((t, c) => t + c.ne, 0), ef = e + x ? Math.round(e / (e + x) * 100) : 0;
     const libres = del.filter(c => !tcAsig(c.id)).map(c => c.id);
     const siguen = [...new Set(del.map(c => tcAsig(c.id)).filter(Boolean))];
-    cuerpo += `<tr class="tc-grupo"><td colspan="10"><div class="tc-grupo-fila"><b>${porTurno ? esc(g) + ' <span class="tc-sub">· ' + esc((TC_TURNOS.find(t => t[0] === g) || [])[1] || '') + '</span>' : g === 'Sin zona' ? 'Sin zona' : 'Zona ' + esc(g)}</b><span class="tc-sub">${del.length} · efectividad <b style="color:${tcColorEf(ef)}">${ef}%</b> · ${x} no entregados</span>
+    cuerpo += `<tr class="tc-grupo"><td colspan="6"><div class="tc-grupo-fila"><b>${porTurno ? esc(g) + ' <span class="tc-sub">· ' + esc((TC_TURNOS.find(t => t[0] === g) || [])[1] || '') + '</span>' : g === 'Sin zona' ? 'Sin zona' : 'Zona ' + esc(g)}</b><span class="tc-sub">${del.length} · efectividad <b style="color:${tcColorEf(ef)}">${ef}%</b> · ${x} no entregados</span>
       ${siguen.length ? `<span class="tc-sub tc-siguen">la siguen ${siguen.map(tcAv).join('')}</span>` : ''}
       ${libres.length ? `<button class="tc-mini p" style="margin-left:auto" onclick='tcAsignar(${jsArg(libres)}, tcYo())'>Tomar los ${libres.length} libres</button>` : ''}</div></td></tr>` + del.map(tcFila).join('');
   });
-  if (!lista.length) cuerpo = `<tr><td colspan="10" class="tc-sub" style="text-align:center;padding:28px">${tcVer === 'mios' ? 'Todavía no tomaste choferes. Pasá a <b>Todos</b> y tocá <b>Tomar</b>.' : tcD.choferes.length ? 'Ningún chofer en este filtro.' : 'Todavía no hay choferes leídos hoy.'}</td></tr>`;
-  return `<div class="tc-ctrl">${vv.map(x => `<button class="client-chip ${tcVer === x[0] ? 'active' : ''}" onclick="tcVer='${x[0]}';tcPintar()">${x[1]} <span class="cnt">${x[2]}</span></button>`).join('')}<span class="tc-sep"></span>
-    <select onchange="tcZona=this.value;tcPintar()" aria-label="Zona"><option value="todas">Todas las zonas</option>${tcRegiones(tcD.choferes).map(r => `<optgroup label="${esc(r)}"><option value="R:${esc(r)}" ${tcZona === 'R:' + r ? 'selected' : ''}>${r === 'Sin zona' ? 'Sin zona' : esc(r) + ' (toda)'}</option>${[...new Set(tcD.choferes.filter(c => tcRegionDe(c) === r && c.zona).map(c => c.zona))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map(z => `<option value="Z:${esc(z)}" ${tcZona === 'Z:' + z ? 'selected' : ''}>${esc(z)}</option>`).join('')}</optgroup>`).join('')}</select>
-    <select onchange="tcGrupo=this.value;tcPintar()" aria-label="Tipo">${['todos', 'Choferes', 'Logísticas y mensajerías'].map(g => `<option value="${g}" ${tcGrupo === g ? 'selected' : ''}>${g === 'todos' ? 'Choferes y logísticas' : g}</option>`).join('')}</select>
-    <select onchange="tcFiltro=this.value;tcPintar()">${[['todos', 'Cualquier estado'], ['planta', 'Con paquetes en planta'], ['calle', 'Con paquetes en camino'], ['tarde', 'No llegan antes de las 21'], ['alerta', 'Sin movimiento'], ['bajo', 'Efectividad < 85%']].map(x => `<option value="${x[0]}" ${tcFiltro === x[0] ? 'selected' : ''}>${x[1]}</option>`).join('')}</select></div>
-    ${ctrlTurnos}
-    <div class="tc-caja tabla-scroll"><table class="tabla-admin tc-tabla"><tr><th>Chofer</th><th>Ruta</th><th>Le faltan</th><th>Visitas</th><th>No entr.</th><th>Efectiv.</th><th title="Con el ritmo de hoy">Termina</th><th>Últ. movimiento</th><th>Estado</th><th>Lo sigue</th></tr>${cuerpo}</table></div>
-    <p class="tc-nota">"Último movimiento" es el último cambio que vio la torre (lee Lightdata cada 5 min). Todos los paquetes tienen que estar en camino: lo que sigue en planta es que no tocó iniciar ruta. "Termina" sale de su ritmo de hoy (visitas por hora desde que salió). La zona es donde el chofer tiene más envíos asignados hoy.</p>`;
+  if (!lista.length) cuerpo = `<tr><td colspan="6" class="tc-sub" style="text-align:center;padding:28px">${tcVer === 'mios' && !tcBuscar ? 'Todavía no tomaste choferes. Pasá a <b>Todos</b> y tocá <b>Tomar</b>.' : tcD.choferes.length ? 'Ningún chofer con estos filtros.' : 'Todavía no hay choferes leídos hoy.'}</td></tr>`;
+  const tabla = `<div class="tc-caja tabla-scroll"><table class="tabla-admin tc-tabla"><tr><th>Chofer</th><th>Ruta</th><th>No entregados</th><th title="Con el ritmo de esta salida">Termina</th><th>Estado</th><th>Lo sigue</th></tr>${cuerpo}</table></div>`;
+  if (soloLista) return tabla;
+  return `${controles}<div id="tc-lista">${tabla}</div>
+    <p class="tc-nota">Todos los paquetes tienen que estar en camino: lo que sigue en planta es que no tocó iniciar ruta. "Termina" sale del ritmo de su salida (visitas por hora). "Hace N min" es el último cambio que vio la torre (lee Lightdata cada 5 min). La zona es donde tiene más envíos asignados hoy.</p>`;
 }
+// Al buscar se repinta solo la lista (así no se pierde lo que se está escribiendo)
+function tcPintarLista() { const l = $('tc-lista'); if (l) l.innerHTML = tcVistaSeg(true); }
 // Barra de la ruta: entregados (verde), no entregados (rojo), en camino (azul) y en planta (gris rayado)
 function tcBarraRuta(c) {
   const w = x => c.asig ? Math.min(100, x / c.asig * 100) + '%' : '0';
@@ -318,17 +357,18 @@ function tcCeldaLlegada(c) {
 function tcFila(c) {
   const [e, cl] = tcEstado(c), ef = tcEfect(c), m = tcMinsSin(c), falta = tcFalta(c);
   const faltan = tcNeDe(c.id).filter(n => n.cumple !== 'si').length;
-  const dir = c.dir && falta ? `<div class="tc-sub" title="Direcciones distintas que le quedan (se cuentan con su ruta cada 30-40 min, a las ${tcHora(c.dir.en)})">${c.dir.faltan} ${c.dir.faltan === 1 ? 'dirección' : 'direcciones'}</div>` : '';
-  return `<tr class="tc-fila" onclick='tcAbrir(${jsArg(c.id)})'><td><b>${esc(c.nombre)}</b>${c.deAyer ? ` <span class="tc-chip tc-ojo" title="Terminó el último día con estos paquetes en camino y hoy los sigue teniendo">${c.deAyer} de ayer</span>` : ''}<div class="tc-sub">${c.zona ? esc(c.zona) + ' · ' : ''}${c.asig} paquetes${c.tipo === 'logistica' ? ' · logística' : ''}${tcEsHoy() && tcTextoSalida(c) ? ' · ' + tcTextoSalida(c) : ''}${tcTurnoFijo(c) ? ' · <span title="Turno fijo (se cambia en su ficha)">turno ' + esc(tcTurnoFijo(c).toLowerCase()) + '</span>' : ''}</div></td>
-    <td>${tcBarraRuta(c)}<div class="tc-sub">${c.ent} entregados · ${c.camino} en camino${c.planta ? ` · <b style="color:var(--danger)">${c.planta} en planta</b>` : ''}</div></td>
-    <td><b class="tc-big">${falta}</b> <span class="tc-sub">paq.</span>${dir}</td>
-    <td><b class="tc-big">${c.ent + c.ne}</b></td>
-    <td class="tc-ne-num">${c.ne}${faltan ? ` <span class="tc-chip tc-ojo" title="sin foto u observación, o para revisar">⚠ ${faltan}</span>` : ''}</td>
-    <td><b style="color:${tcColorEf(ef)}">${ef == null ? '—' : ef + '%'}</b></td>
+  // Debajo del nombre, corto: zona · salida · turno fijo
+  const sub = [c.zona, tcEsHoy() ? tcTextoSalida(c) : '', tcTurnoFijo(c) ? 'turno ' + tcTurnoFijo(c).toLowerCase() : '', c.tipo === 'logistica' ? 'logística' : ''].filter(Boolean).map(esc).join(' · ');
+  const resto = [falta ? `<b>${falta}</b> ${falta === 1 ? 'falta' : 'faltan'}` : 'nada pendiente', c.dir && falta ? `${c.dir.faltan} dir.` : '', `${c.ent + c.ne} visitas`].filter(Boolean).join(' · ');
+  const mov = c.camino && tcSalio(c) ? (c.ultimo ? `hace ${m} min` : `sin cambios desde ${tcHora(tcD.desde)}`) : '';
+  const sigue = tcAsig(c.id);
+  return `<tr class="tc-fila" onclick='tcAbrir(${jsArg(c.id)})'>
+    <td class="tc-c-chofer"><b>${esc(c.nombre)}</b>${c.deAyer ? ` <span class="tc-chip tc-ojo" title="Terminó el último día con estos paquetes en camino y hoy los sigue teniendo">${c.deAyer} de ayer</span>` : ''}<div class="tc-sub">${sub || c.asig + ' paquetes'}</div></td>
+    <td class="tc-c-ruta">${tcBarraRuta(c)}<div class="tc-sub" title="${c.ent} entregados · ${c.camino} en camino${c.dir && falta ? ` · direcciones contadas a las ${tcHora(c.dir.en)}` : ''}">${resto}${c.planta ? ` · <b style="color:var(--danger)">${c.planta} en planta</b>` : ''}</div></td>
+    <td><span class="tc-ne-num">${c.ne}</span>${faltan ? ` <span class="tc-chip tc-ojo" title="sin foto u observación, o para revisar">⚠ ${faltan}</span>` : ''}<div class="tc-sub">efect. <b style="color:${tcColorEf(ef)}">${ef == null ? '—' : ef + '%'}</b></div></td>
     <td>${tcCeldaLlegada(c)}</td>
-    <td>${c.camino && tcSalio(c) ? (c.ultimo ? `hace ${m} min` : `<span class="tc-sub">sin cambios desde ${tcHora(tcD.desde)}</span>`) : '—'}</td>
-    <td><span class="tc-chip ${cl}">${e}</span>${tcChipNov(c.id)}${tcChipReporte(c.id)}</td>
-    <td>${tcAsig(c.id) ? tcQuien(tcAsig(c.id)) : `<button class="tc-mini p" onclick='event.stopPropagation();tcAsignar(${jsArg([c.id])}, tcYo())'>Tomar</button>`}</td></tr>`;
+    <td><span class="tc-chip ${cl}">${e}</span>${tcChipNov(c.id)}${tcChipReporte(c.id)}${mov ? `<div class="tc-sub">${mov}</div>` : ''}</td>
+    <td>${sigue ? `<span title="Lo sigue ${esc(sigue === tcYo() ? 'vos' : tcNombreDe(sigue))}">${tcAv(sigue)}</span>` : `<button class="tc-mini p" onclick='event.stopPropagation();tcAsignar(${jsArg([c.id])}, tcYo())'>Tomar</button>`}</td></tr>`;
 }
 
 async function tcAsignar(ids, usuario) {
@@ -366,8 +406,7 @@ function tcAbrir(id, refrescar) {
       <span>Turno fijo</span><span><select class="tc-pasar" onchange='tcCambiarTurno(${jsArg(id)}, this.value)' aria-label="Turno fijo">${[['', 'Según la hora en que sale'], ['Mañana', 'Mañana'], ['Mediodía', 'Mediodía'], ['Tarde', 'Tarde']].map(([v, t]) => `<option value="${v}" ${tcTurnoFijo(c) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></span>
       ${c.deAyer ? `<span>De ayer</span><span style="color:var(--warning-text)">${c.deAyer} en camino sin cerrar desde el último día</span>` : ''}
       <span>Primer movimiento</span><span>${tcPrimerMov(c)}</span>
-      <span>Último movimiento</span><span>${c.ultimo ? tcHora(c.ultimo) + ` (hace ${tcMinsSin(c)} min)` : 'sin cambios desde que arrancó la torre'}</span>
-      <span>Inicio / fin en la app</span><span class="tc-sub">${esc(c.inicio.slice(0, 5) || '—')} / ${esc(c.fin.slice(0, 5) || '—')} (de referencia, no se usa)</span></div>
+      <span>Último movimiento</span><span>${c.ultimo ? tcHora(c.ultimo) + ` (hace ${tcMinsSin(c)} min)` : 'sin cambios desde que arrancó la torre'}</span></div>
     ${tcNovDe(id).map(n => `<div class="alert-banner alert-danger" style="margin:12px 0 0"><strong>${esc(n.tipo)}</strong>${n.detalle ? ' — ' + esc(n.detalle) : ''} <span class="tc-sub">(${tcHora(n.cargado_en)})</span></div>`).join('')}
     ${tcEsHoy() ? `<div style="margin:12px 0"><button class="tc-mini" onclick='tcIrNovedad(${jsArg(id)})'>🚨 Cargar novedad</button></div>` : ''}
     <div class="section-label">Reporte de fin de ruta</div>
@@ -397,6 +436,7 @@ const tcEvento = ev => `<div class="tc-ev"><span class="h">${tcHora(ev.cuando)}<
 function tcChipNE(n) {
   if (n.cumple === 'si') return '<span class="tc-chip tc-ok">Foto y observación OK</span>';
   if (n.cumple === 'revisar') return `<span class="tc-chip tc-ojo">Revisar: ${esc(n.motivo)}</span>`;
+  if (n.cumple === 'ajeno') return `<span class="tc-chip tc-info">No cuenta para el chofer: ${esc(n.motivo)}</span>`;
   return `<span class="tc-chip tc-mal">${esc(n.motivo.charAt(0).toUpperCase() + n.motivo.slice(1))}</span>`;
 }
 // "Se entregó después: lo entregó Juan Pérez a las 17:40" / "lo entregó él mismo en otra visita"
@@ -475,15 +515,17 @@ function tcConfirmar(id) {
 // ── No entregados y actividad ──
 function tcVistaNE() {
   const mio = n => !tcSoloMias || tcAsig(n.cid) === tcYo();
-  const todos = tcD.ne.filter(mio), despues = tcD.neEntregados.filter(mio);
-  const cnt = k => k === 'despues' ? despues.length : todos.filter(n => k === 'todos' || n.cumple === k).length;
-  const lista = tcNeFiltro === 'despues' ? despues : todos.filter(n => tcNeFiltro === 'todos' || n.cumple === tcNeFiltro);
+  const todos = tcD.ne.filter(mio), despues = tcD.neEntregados.filter(mio), ajenos = tcD.neAjenos.filter(mio);
+  const aparte = { despues, ajenos };
+  const cnt = k => aparte[k] ? aparte[k].length : todos.filter(n => k === 'todos' || n.cumple === k).length;
+  const lista = aparte[tcNeFiltro] || todos.filter(n => tcNeFiltro === 'todos' || n.cumple === tcNeFiltro);
   const total = tcD.choferes.reduce((t, c) => t + c.ne, 0);
-  return `<div class="tc-ctrl">${[['todos', 'Todos'], ['no', 'Sin foto u observación'], ['revisar', 'Para revisar'], ['si', 'OK'], ['despues', 'Se entregaron después']].map(x =>
-      `<button class="client-chip ${tcNeFiltro === x[0] ? 'active' : ''}" onclick="tcNeFiltro='${x[0]}';tcPintar()" ${x[0] === 'despues' ? 'title="Los entregó el mismo chofer en otra visita, u otro chofer: no cuentan como no entregados"' : ''}>${x[1]} <span class="cnt">${cnt(x[0])}</span></button>`).join('')}<span class="tc-sep"></span>
+  const ayuda = { despues: 'Los entregó el mismo chofer en otra visita, u otro chofer: no cuentan como no entregados', ajenos: 'Los cargó otra persona (no el chofer), por ejemplo al asignarle paquetes que ya estaban no entregados: no cuentan para el chofer. Revisá qué pasó con cada paquete.' };
+  return `<div class="tc-ctrl">${[['todos', 'Todos'], ['no', 'Sin foto u observación'], ['revisar', 'Para revisar'], ['si', 'OK'], ['despues', 'Se entregaron después'], ['ajenos', 'Cargados por otra persona']].map(x =>
+      `<button class="client-chip ${tcNeFiltro === x[0] ? 'active' : ''}" onclick="tcNeFiltro='${x[0]}';tcPintar()" ${ayuda[x[0]] ? `title="${ayuda[x[0]]}"` : ''}>${x[1]} <span class="cnt">${cnt(x[0])}</span></button>`).join('')}<span class="tc-sep"></span>
     <select onchange="tcSoloMias=this.value==='1';tcPintar()"><option value="0" ${!tcSoloMias ? 'selected' : ''}>De todos</option><option value="1" ${tcSoloMias ? 'selected' : ''}>De mis choferes</option></select>
     <span class="tc-sub">${tcD.ne.length} de ${total} no entregados del día con detalle${tcD.neOtroDia ? ` · <span title="Paquetes reprogramados que volvieron a la ruta y siguen como no entregados de otro día. No cuentan para hoy; al cerrar el día se vuelven a mirar por si el chofer los visitó de nuevo.">${tcD.neOtroDia} de otros días no se cuentan</span>` : ''}</span>
-    ${tcD.ne.length || tcD.neEntregados.length ? '<button class="btn-secondary" onclick="tcExcelNe()" title="Todos los no entregados del día: con foto y observación, incompletos y para revisar">⬇ Excel</button>' : ''}</div>
+    ${tcD.ne.length || tcD.neEntregados.length || tcD.neAjenos.length ? '<button class="btn-secondary" onclick="tcExcelNe()" title="Todos los no entregados del día: con foto y observación, incompletos y para revisar">⬇ Excel</button>' : ''}</div>
     ${lista.length ? lista.map(n => tcTarjetaNE(n, true)).join('') : '<div class="tc-vacio">Todavía no hay no entregados con detalle.</div>'}
     <p class="tc-nota">La torre trae la ficha solo de los envíos que pasan a no entregado, y repasa de a poco los que ya estaban, para no cargar Lightdata. La regla de foto y observación es la misma del control de no entregados.</p>`;
 }
@@ -491,17 +533,17 @@ function tcVistaNE() {
 function tcExcelNe() {
   const RES = { si: 'Completo', no: 'Incompleto', revisar: 'Para revisar' };
   const zonaDe = cid => { const c = tcD.choferes.find(x => x.id === cid); return c ? c.zona || '' : ''; };
-  const lista = [...tcD.ne, ...tcD.neEntregados].sort((a, b) => a.chofer.localeCompare(b.chofer, 'es') || String(a.hora).localeCompare(String(b.hora)));
+  const lista = [...tcD.ne, ...tcD.neEntregados, ...tcD.neAjenos].sort((a, b) => a.chofer.localeCompare(b.chofer, 'es') || String(a.hora).localeCompare(String(b.hora)));
   const cuenta = k => tcD.ne.filter(n => n.cumple === k).length;
   const estadoDia = tcD.cierre === 'cerrado' ? 'Día cerrado: números finales.' : tcEsHoy() && !tcD.cerrado ? 'Día en curso: puede cambiar.' : 'Día sin cerrar todavía: puede cambiar.';
   const E = (v, e = 'celda') => ({ v, e });
   const filas = [
     [E(`No entregados · ${tcFechaLinda(tcD.fecha)}`, 'titulo')],
-    [E(`${tcD.ne.length} no entregados: ${cuenta('si')} completos, ${cuenta('no')} incompletos, ${cuenta('revisar')} para revisar.${tcD.neEntregados.length ? ` Además ${tcD.neEntregados.length} que se entregaron después (no cuentan).` : ''} ${estadoDia}`, 'sub')],
+    [E(`${tcD.ne.length} no entregados: ${cuenta('si')} completos, ${cuenta('no')} incompletos, ${cuenta('revisar')} para revisar.${tcD.neEntregados.length ? ` Además ${tcD.neEntregados.length} que se entregaron después (no cuentan).` : ''}${tcD.neAjenos.length ? ` ${tcD.neAjenos.length} cargados por otra persona (no cuentan para el chofer).` : ''} ${estadoDia}`, 'sub')],
     [],
     ['Chofer', 'Zona', 'Envío', 'Estado', 'Hora', 'Cliente', 'Dirección', 'Foto', 'Observación del chofer', 'Resultado', 'Qué falta / por qué', 'Cómo terminó', 'Fotos'].map(t => E(t, 'encabezado')),
     ...lista.map(n => [E(n.chofer), E(zonaDe(n.cid)), E(Number(n.did) || n.did), E(n.estado), E(n.hora), E(n.cliente), E(tcDireccion(n.direccion, n.localidad), 'ajustar'),
-      E(n.fotos.length ? 'Sí' : 'No'), E(n.obs.join(' / '), 'ajustar'), E(n.final === 'entregado' ? 'No cuenta' : RES[n.cumple] || n.cumple), E(n.motivo, 'ajustar'),
+      E(n.fotos.length ? 'Sí' : 'No'), E(n.obs.join(' / '), 'ajustar'), E(n.final === 'entregado' || n.cumple === 'ajeno' ? 'No cuenta' : RES[n.cumple] || n.cumple), E(n.motivo, 'ajustar'),
       E(n.final === 'entregado' ? tcTextoFinal(n) : n.final === 'otro' ? 'Lo tiene otro chofer, sin entregar' : 'Sigue no entregado', 'ajustar'), E(n.fotos.join(' '), 'ajustar')]),
   ];
   descargarArchivo(crearXlsx({ nombre: 'No entregados', pie: `Torre de control · No entregados ${tcD.fecha}`, anchos: [26, 12, 11, 20, 7, 16, 34, 6, 34, 13, 30, 30, 40], filas, combinar: ['A1:M1', 'A2:M2'], horizontal: true }),
@@ -750,7 +792,7 @@ const GUIA_TORRE = [
   { el: () => $('tc-stats'), titulo: 'Los números de lo que ves',
     texto: 'Entregados, no entregados, en camino, efectividad y alertas de los choferes que tenés en pantalla.' },
   { antes: () => tcIrTab('seg'), el: () => document.querySelector('#tc-cuerpo .tc-ctrl'), titulo: 'Tus choferes',
-    texto: '“Mis choferes” muestra solo los que seguís. “Sin asignar” y “Todos”, el resto. Los filtros eligen una zona, choferes o logísticas, o los que están sin movimiento.' },
+    texto: '“Mis choferes” muestra solo los que seguís; “Todos”, el resto. Mañana, Mediodía y Tarde filtran por turno (tocalo de nuevo para sacarlo). En “Filtros” están la zona, el estado, los sin asignar y agrupar por zona o por turno. Lo que filtres queda arriba con una ✕.' },
   { antes: () => tcIrTab('seg'), el: () => document.querySelector('#tc-cuerpo .tc-grupo'), titulo: 'Por zona',
     texto: 'Los choferes van agrupados por zona, con su efectividad. Con “Tomar los N libres” te quedás con toda la zona.' },
   { antes: () => tcIrTab('seg'), el: () => document.querySelector('#tc-cuerpo .tc-fila'), titulo: 'Cada chofer',

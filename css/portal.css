@@ -1427,6 +1427,20 @@ body {
 .tc-ctrl select { padding: 6px 10px; border: 1.5px solid var(--input-border); border-radius: 20px; background: var(--card); color: var(--text); font-family: var(--font); font-size: 13px; }
 .tc-ctrl .client-chip { font-size: 12px; padding: 5px 12px; }
 .tc-sep { width: 1px; height: 22px; background: var(--card-border); }
+.tc-segm { display: inline-flex; border: 1.5px solid var(--input-border); border-radius: 20px; overflow: hidden; background: var(--card); }
+.tc-segm button { border: 0; background: none; padding: 6px 12px; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; white-space: nowrap; }
+.tc-segm button + button { border-left: 1px solid var(--card-border); }
+.tc-segm button.active { background: var(--primary, #2563eb); color: #fff; }
+.tc-segm button .cnt { opacity: .7; font-size: 12px; margin-left: 2px; }
+.tc-buscar { padding: 6px 12px; border: 1.5px solid var(--input-border); border-radius: 20px; background: var(--card); color: var(--text); font: inherit; font-size: 13px; width: 180px; }
+.tc-filtros { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; background: var(--surface); border: 1px solid var(--card-border); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; }
+.tc-filtro { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-muted); }
+.tc-filtro select { padding: 5px 8px; border: 1.5px solid var(--input-border); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; font-size: 13px; }
+.tc-etiquetas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.tc-etiqueta { display: inline-flex; align-items: center; gap: 4px; background: var(--info-bg); color: var(--info-text); border-radius: 20px; padding: 3px 4px 3px 10px; font-size: 12px; font-weight: 600; }
+.tc-etiqueta button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 11px; padding: 0 5px; }
+.tc-c-chofer { min-width: 170px; }
+.tc-c-ruta { min-width: 200px; }
 .tc-caja { background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); padding: 4px 12px 12px; }
 .tc-tabla tr.tc-fila { cursor: pointer; }
 .tc-tabla tr.tc-fila:hover { background: var(--surface); }

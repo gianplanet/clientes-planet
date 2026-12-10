@@ -9,7 +9,7 @@
 
 import { ok, err } from './http.js';
 import { texto } from './util.js';
-import { jornada, direccionCompleta, neCorregidos } from './torre.js';
+import { jornada, direccionCompleta, neCorregidos, NE_NO_SUYOS } from './torre.js';
 
 const DIAS_PROMEDIO = 7;
 const VENCE_DIAS = 3;   // la tarjeta deja de verse a los 3 días
@@ -40,7 +40,7 @@ export async function armarDatos(db, fecha, cid) {
   // Promedio de los días anteriores en que repartió (si hay al menos 2)
   const pasados = previos.results.map((x) => json(x.choferes, {})[cid]).filter((x) => x && x.ent + x.ne > 0);
   const promedio = pasados.length >= 2 ? efect(pasados.reduce((t, x) => t + x.ent, 0), pasados.reduce((t, x) => t + x.ne, 0)) : null;
-  const nes = ne.results.filter((x) => x.cumple !== 'anterior' && x.cumple !== 'releer' && x.final !== 'entregado').map((x) => ({ direccion: x.direccion, localidad: x.localidad, estado: x.estado, cumple: x.cumple, motivo: x.motivo }));
+  const nes = ne.results.filter((x) => !NE_NO_SUYOS.includes(x.cumple) && x.final !== 'entregado').map((x) => ({ direccion: x.direccion, localidad: x.localidad, estado: x.estado, cumple: x.cumple, motivo: x.motivo }));
   return {
     fecha, cid, nombre: c.nombre, zona, primer: c.primer || 0, ultimo: c.ultimo || 0,
     asig: c.asig, ent: c.ent, ne: c.ne, camino: c.camino, ef: efect(c.ent, c.ne),
