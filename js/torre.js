@@ -86,12 +86,24 @@ function tcSalidas(c) {
 const tcSalio = c => tcSalidas(c).length > 0 || c.ent > 0;
 const tcHoraAR = (ms = tcD ? tcD.ahora : Date.now()) => { const d = new Date(ms - 3 * 3600000); return d.getUTCHours() + d.getUTCMinutes() / 60; };
 // Turno según cuándo salió por primera vez hoy
-const TC_TURNOS = [['Mañana', 'salieron antes de las 11'], ['Mediodía', 'de 11 a 14'], ['Tarde', 'desde las 14'], ['Todavía no salió', 'con paquetes, sin salir'], ['Sin reparto hoy', 'solo pendientes de días anteriores']];
+// Los que tienen turno fijo (se elige en su ficha) van siempre a ese grupo; el resto, por la hora en que salió.
+const TC_TURNOS = [['Mañana', 'salieron antes de las 11'], ['Mediodía', 'turno fijo, o salieron de 11 a 14'], ['Tarde', 'turno fijo, o salieron desde las 14'], ['Todavía no salió', 'con paquetes, sin salir'], ['Sin reparto hoy', 'solo pendientes de días anteriores']];
+const tcTurnoFijo = c => (tcD.turnos || {})[c.id] || '';
 function tcTurnoDe(c) {
   const s = tcSalidas(c)[0];
+  if (!s && !(c.planta > 0) && !(c.camino > 0)) return 'Sin reparto hoy';
+  if (tcTurnoFijo(c)) return tcTurnoFijo(c);
   if (s) { const h = s.antes ? 0 : tcHoraAR(s.en); return h < 11 ? 'Mañana' : h < 14 ? 'Mediodía' : 'Tarde'; }
-  if (c.planta > 0 || c.camino > 0) return 'Todavía no salió';
-  return 'Sin reparto hoy';
+  return 'Todavía no salió';
+}
+async function tcCambiarTurno(id, turno) {
+  const c = tcD.choferes.find(x => x.id === id);
+  const r = await api({ action: 'torre_turno', cid: id, turno, nombre: c ? c.nombre : '' });
+  if (!r.ok) return toast(r.error || 'No se pudo');
+  if (turno) tcD.turnos[id] = turno; else delete tcD.turnos[id];
+  toast(turno ? `✓ ${c ? c.nombre : 'El chofer'} queda en el turno ${turno.toLowerCase()}` : '✓ Se ubica por la hora en que sale');
+  tcPintar();
+  tcAbrir(id, true);
 }
 // "salió 08:46" · "salió antes de 08:01" · "salió 08:46 y 14:20"
 function tcTextoSalida(c) {
@@ -281,7 +293,7 @@ function tcFila(c) {
   const [e, cl] = tcEstado(c), ef = tcEfect(c), m = tcMinsSin(c), falta = tcFalta(c);
   const faltan = tcNeDe(c.id).filter(n => n.cumple !== 'si').length;
   const dir = c.dir && falta ? `<div class="tc-sub" title="Direcciones distintas que le quedan (se cuentan con su ruta cada 30-40 min, a las ${tcHora(c.dir.en)})">${c.dir.faltan} ${c.dir.faltan === 1 ? 'dirección' : 'direcciones'}</div>` : '';
-  return `<tr class="tc-fila" onclick='tcAbrir(${jsArg(c.id)})'><td><b>${esc(c.nombre)}</b>${c.deAyer ? ` <span class="tc-chip tc-ojo" title="Terminó el último día con estos paquetes en camino y hoy los sigue teniendo">${c.deAyer} de ayer</span>` : ''}<div class="tc-sub">${c.zona ? esc(c.zona) + ' · ' : ''}${c.asig} paquetes${c.tipo === 'logistica' ? ' · logística' : ''}${tcEsHoy() && tcTextoSalida(c) ? ' · ' + tcTextoSalida(c) : ''}</div></td>
+  return `<tr class="tc-fila" onclick='tcAbrir(${jsArg(c.id)})'><td><b>${esc(c.nombre)}</b>${c.deAyer ? ` <span class="tc-chip tc-ojo" title="Terminó el último día con estos paquetes en camino y hoy los sigue teniendo">${c.deAyer} de ayer</span>` : ''}<div class="tc-sub">${c.zona ? esc(c.zona) + ' · ' : ''}${c.asig} paquetes${c.tipo === 'logistica' ? ' · logística' : ''}${tcEsHoy() && tcTextoSalida(c) ? ' · ' + tcTextoSalida(c) : ''}${tcTurnoFijo(c) ? ' · <span title="Turno fijo (se cambia en su ficha)">turno ' + esc(tcTurnoFijo(c).toLowerCase()) + '</span>' : ''}</div></td>
     <td>${tcBarraRuta(c)}<div class="tc-sub">${c.ent} entregados · ${c.camino} en camino${c.planta ? ` · <b style="color:var(--danger)">${c.planta} en planta</b>` : ''}</div></td>
     <td><b class="tc-big">${falta}</b> <span class="tc-sub">paq.</span>${dir}</td>
     <td><b class="tc-big">${c.ent + c.ne}</b></td>
@@ -325,6 +337,7 @@ function tcAbrir(id, refrescar) {
     <div class="tc-kv"><span>Termina (a este ritmo)</span><span>${(() => { const ll = tcLlegada(c); return ll ? `<b style="color:${ll.tarde ? 'var(--danger)' : 'var(--success)'}">${tcHora(ll.eta)}</b> · ${ll.ritmo} visitas por hora` : tcFalta(c) ? 'se calcula cuando lleva al menos 5 visitas' : 'no le queda nada'; })()}</span>
       ${c.dir ? `<span>Direcciones</span><span>le faltan ${c.dir.faltan} de ${c.dir.total} <span class="tc-sub">(contadas ${tcHora(c.dir.en)})</span></span>` : ''}
       ${tcEsHoy() ? `<span>Salida</span><span>${tcTextoSalida(c) || 'todavía no salió'} <span class="tc-sub">· turno: ${esc(tcTurnoDe(c))}</span></span>` : ''}
+      <span>Turno fijo</span><span><select class="tc-pasar" onchange='tcCambiarTurno(${jsArg(id)}, this.value)' aria-label="Turno fijo">${[['', 'Según la hora en que sale'], ['Mañana', 'Mañana'], ['Mediodía', 'Mediodía'], ['Tarde', 'Tarde']].map(([v, t]) => `<option value="${v}" ${tcTurnoFijo(c) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></span>
       ${c.deAyer ? `<span>De ayer</span><span style="color:var(--warning-text)">${c.deAyer} en camino sin cerrar desde el último día</span>` : ''}
       <span>Primer movimiento</span><span>${tcPrimerMov(c)}</span>
       <span>Último movimiento</span><span>${c.ultimo ? tcHora(c.ultimo) + ` (hace ${tcMinsSin(c)} min)` : 'sin cambios desde que arrancó la torre'}</span>

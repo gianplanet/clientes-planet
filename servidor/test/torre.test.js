@@ -197,6 +197,16 @@ describe('torre: el lector', () => {
     expect(results.map((x) => x.texto)).toEqual(['puso 20 paquetes en camino', 'salió a repartir (20 en camino)']);
   });
 
+  it('el turno fijo de cada chofer se guarda, se ve en los datos y se puede sacar', async () => {
+    const { torre, nume } = await conTorre();
+    expect((await torre({ action: 'torre_turno', cid: '1', turno: 'Mediodía', nombre: 'Lucas Roa' })).ok).toBe(true);
+    expect(await torre({ action: 'torre_turno', cid: '1', turno: 'Noche' })).toMatchObject({ ok: false });
+    expect(await nume({ action: 'torre_turno', cid: '1', turno: 'Tarde' })).toMatchObject({ ok: false });
+    expect((await torre({ action: 'torre_datos' })).turnos).toEqual({ 1: 'Mediodía' });
+    await torre({ action: 'torre_turno', cid: '1', turno: '' });
+    expect((await torre({ action: 'torre_datos' })).turnos).toEqual({});
+  });
+
   it('si Lightdata pide esperar, lo anota y no rompe nada', async () => {
     const f = falso({ choferes: {} });
     f.enMano = async () => ({ estado: false });

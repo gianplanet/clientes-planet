@@ -30,7 +30,7 @@ import {
 } from './colectas.js';
 import { traerDeLightdata } from './colectas_lightdata.js';
 import { lightdataColectas, ubicacionesLightdata } from './lightdata.js';
-import { datosTorre, asignarTorre, alertaTorre, actualizarTorre } from './torre.js';
+import { datosTorre, asignarTorre, alertaTorre, actualizarTorre, turnoTorre } from './torre.js';
 import { reporteTorre, colaReportes, marcarReporte, telefonoTorre, telefonosHoy, telefonosLista } from './torre_reporte.js';
 import { recibirPuntos, recorrido } from './gps.js';
 import { cargarNovedad, colaNovedades, marcarNovedad } from './torre_novedades.js';
@@ -177,6 +177,7 @@ const ACCIONES = {
   // Torre de control (los datos los trae el lector programado: ver torre.js)
   torre_datos: { acceso: 'torre', fn: ({ db, me, p }) => datosTorre(db, me, p) },
   torre_asignar: { acceso: 'torre', fn: ({ db, me, p }) => asignarTorre(db, me, p) },
+  torre_turno: { acceso: 'torre', fn: ({ db, me, p }) => turnoTorre(db, me, p) },
   torre_alerta: { acceso: 'torre', fn: ({ db, me, p }) => alertaTorre(db, me, p) },
   // Lectura a pedido: respeta los 5 minutos entre lecturas (no le carga nada extra a Lightdata)
   torre_actualizar: { acceso: 'torre', fn: ({ env, ctx }) => actualizarTorre(env, ctx) },
