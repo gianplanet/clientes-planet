@@ -85,16 +85,32 @@ function tcSalidas(c) {
 }
 const tcSalio = c => tcSalidas(c).length > 0 || c.ent > 0;
 const tcHoraAR = (ms = tcD ? tcD.ahora : Date.now()) => { const d = new Date(ms - 3 * 3600000); return d.getUTCHours() + d.getUTCMinutes() / 60; };
-// Turno según cuándo salió por primera vez hoy
-// Los que tienen turno fijo (se elige en su ficha) van siempre a ese grupo; el resto, por la hora en que salió.
+// Un chofer puede salir más de una vez (por ejemplo, lo que quedó de ayer a la mañana y su ruta al mediodía).
+// El turno, el ritmo y "sin entregas" se miden con la salida en curso (la última).
+// Los que tienen turno fijo (se elige en su ficha) van siempre a ese grupo; el resto, por la hora de su última salida.
 const TC_TURNOS = [['Mañana', 'salieron antes de las 11'], ['Mediodía', 'turno fijo, o salieron de 11 a 14'], ['Tarde', 'turno fijo, o salieron desde las 14'], ['Todavía no salió', 'con paquetes, sin salir'], ['Sin reparto hoy', 'solo pendientes de días anteriores']];
+const TC_INICIO_TURNO = { Mañana: 0, Mediodía: 11, Tarde: 14 };
 const tcTurnoFijo = c => (tcD.turnos || {})[c.id] || '';
+const tcUltimaSalida = c => tcSalidas(c).slice(-1)[0] || null;
+const tcTurnoDeHora = h => h < 11 ? 'Mañana' : h < 14 ? 'Mediodía' : 'Tarde';
 function tcTurnoDe(c) {
-  const s = tcSalidas(c)[0];
+  const s = tcUltimaSalida(c);
   if (!s && !(c.planta > 0) && !(c.camino > 0)) return 'Sin reparto hoy';
   if (tcTurnoFijo(c)) return tcTurnoFijo(c);
-  if (s) { const h = s.antes ? 0 : tcHoraAR(s.en); return h < 11 ? 'Mañana' : h < 14 ? 'Mediodía' : 'Tarde'; }
+  if (s) return tcTurnoDeHora(s.antes ? 0 : tcHoraAR(s.en));
   return 'Todavía no salió';
+}
+// Visitas hechas en la salida en curso (null si esa salida no tiene el dato: se usa el día entero)
+function tcHechasSalida(c) {
+  const s = tcUltimaSalida(c);
+  if (!s || s.base == null) return null;
+  return Math.max(0, c.ent + (c.neLightdata ?? c.ne) - s.base);
+}
+// Con turno fijo al mediodía o a la tarde: si volvió de una salida anterior a su turno, todavía le falta salir
+function tcFaltaSuTurno(c) {
+  const fijo = tcTurnoFijo(c), desde = TC_INICIO_TURNO[fijo];
+  if (!desde || !tcEsHoy()) return false;
+  return !tcSalidas(c).some(s => !s.antes && tcHoraAR(s.en) >= desde - 1);
 }
 async function tcCambiarTurno(id, turno) {
   const c = tcD.choferes.find(x => x.id === id);
@@ -115,9 +131,10 @@ const tcMinsDesdeSalida = c => { const s = tcSalidas(c); return s.length ? Math.
 const tcFalta = c => c.camino + (c.planta || 0);
 const tcPctRuta = c => c.asig ? Math.min(100, Math.round((c.ent + c.ne) / c.asig * 100)) : 0;
 const TC_LIMITE_HORA = 21;
-// A qué hora termina con el ritmo de hoy (visitas por hora desde que salió). null si todavía no se puede saber.
+// A qué hora termina con el ritmo de esta salida (visitas por hora desde que salió). null si todavía no se puede saber.
 function tcLlegada(c) {
-  const falta = tcFalta(c), hechas = c.ent + c.ne, desde = c.primer || tcD.desde;
+  const falta = tcFalta(c), s = tcUltimaSalida(c), enSalida = tcHechasSalida(c);
+  const hechas = enSalida ?? c.ent + c.ne, desde = enSalida != null ? s.en : c.primer || tcD.desde;
   if (!falta || !tcSalio(c) || !desde || hechas < 5 || !tcEsHoy()) return null;
   const horas = Math.max(0.5, (tcD.ahora - desde) / 3600000);
   const ritmo = hechas / horas;
@@ -131,11 +148,20 @@ const tcColorEf = e => e == null ? 'var(--text-muted)' : e >= 90 ? 'var(--succes
 function tcEstado(c) {
   // Lo primero: todo tiene que estar en camino. Lo que sigue en planta es que no tocó iniciar ruta.
   if (c.planta > 0) return tcSalio(c) ? ['Con paquetes en planta', 'tc-mal'] : ['No inició ruta', tcHoraAR() >= 10 ? 'tc-mal' : 'tc-info'];
-  if (!c.camino) return tcSalio(c) ? ['Terminó', 'tc-ok'] : c.ne ? ['Sin reparto hoy', 'tc-info'] : ['Sin salir', 'tc-info'];
+  if (!c.camino) {
+    if (!tcSalio(c)) return c.ne ? ['Sin reparto hoy', 'tc-info'] : ['Sin salir', 'tc-info'];
+    // Volvió de una salida anterior a su turno fijo: todavía le falta salir con su ruta
+    if (tcFaltaSuTurno(c)) return [`Volvió · sale ${tcTurnoFijo(c) === 'Tarde' ? 'a la tarde' : 'al mediodía'}`, 'tc-info'];
+    return [tcSalidas(c).length > 1 ? `Terminó (${tcSalidas(c).length} salidas)` : 'Terminó', 'tc-ok'];
+  }
   if (tcHoyEnCamino(c) <= 0 && c.deAyer && !tcSalio(c)) return ['En camino de ayer', 'tc-ojo'];
   if (!tcSalio(c)) return ['Sin salir', 'tc-info'];
-  // Salió (puso paquetes en camino) pero todavía no entregó nada
-  if (!c.primer && !c.ent) return tcMinsDesdeSalida(c) >= 90 ? ['Sin entregas hace rato', 'tc-mal'] : ['En camino, sin entregas', 'tc-info'];
+  // Salió (puso paquetes en camino) pero en esta salida todavía no entregó nada
+  const hechas = tcHechasSalida(c);
+  if (hechas === 0 || (hechas == null && !c.primer && !c.ent)) {
+    const n = tcSalidas(c).length > 1 ? ` (${tcSalidas(c).length}ª salida)` : '';
+    return tcMinsDesdeSalida(c) >= 90 ? ['Sin entregas hace rato' + n, 'tc-mal'] : ['En camino, sin entregas' + n, 'tc-info'];
+  }
   const m = tcMinsSin(c);
   if (m >= 60) return ['Parado hace rato', 'tc-mal'];
   if (m >= 30) return ['Sin movimiento', 'tc-ojo'];
@@ -154,7 +180,7 @@ function tcRegiones(lista) {
 }
 function tcPasaFiltro(c) {
   const e = tcEstado(c)[0], ef = tcEfect(c);
-  return tcFiltro === 'todos' || (tcFiltro === 'planta' && c.planta > 0) || (tcFiltro === 'tarde' && (tcLlegada(c) || {}).tarde) || (tcFiltro === 'calle' && c.camino > 0) || (tcFiltro === 'alerta' && ['Sin movimiento', 'Parado hace rato'].includes(e)) || (tcFiltro === 'bajo' && ef != null && ef < 85);
+  return tcFiltro === 'todos' || (tcFiltro === 'planta' && c.planta > 0) || (tcFiltro === 'tarde' && (tcLlegada(c) || {}).tarde) || (tcFiltro === 'calle' && c.camino > 0) || (tcFiltro === 'alerta' && (['Sin movimiento', 'Parado hace rato'].includes(e) || e.startsWith('Sin entregas hace rato'))) || (tcFiltro === 'bajo' && ef != null && ef < 85);
 }
 const tcNeDe = id => tcD.ne.filter(n => n.cid === id);
 // Lightdata a veces trae la localidad dentro de la dirección y repetida: se dejan las partes una sola vez
@@ -180,16 +206,16 @@ function tcAlertas() {
     if (c.deAyer > 0 && tcEsHoy()) L.push({ id: 'ayer' + c.id, cid: c.id, nivel: '', orden: 1,
       titulo: `${c.deAyer} en camino de ayer sin cerrar: ${c.nombre}`,
       detalle: `Terminó el último día con ${c.deAyer} ${c.deAyer === 1 ? 'paquete' : 'paquetes'} en camino y hoy los sigue teniendo. Preguntale si los tiene encima o si hay que cerrarlos.` });
-    if (e === 'Sin entregas hace rato') L.push({ id: 'sinent' + c.id + '-' + (tcSalidas(c).slice(-1)[0] || {}).en, cid: c.id, nivel: 'alta', orden: 2,
+    if (e.startsWith('Sin entregas hace rato')) L.push({ id: 'sinent' + c.id + '-' + (tcSalidas(c).slice(-1)[0] || {}).en, cid: c.id, nivel: 'alta', orden: 2,
       titulo: `Sin entregas hace ${tcMinsDesdeSalida(c)} min: ${c.nombre}`,
-      detalle: `Tiene ${tcHoyEnCamino(c)} en camino desde ${tcSalidas(c).slice(-1)[0].antes ? 'antes de ' : ''}las ${tcHora(tcSalidas(c).slice(-1)[0].en)} y todavía no entregó nada. ¿Está yendo a la zona o no arrancó?` });
+      detalle: `Tiene ${tcHoyEnCamino(c)} en camino desde ${tcSalidas(c).slice(-1)[0].antes ? 'antes de ' : ''}las ${tcHora(tcSalidas(c).slice(-1)[0].en)} y ${tcSalidas(c).length > 1 ? 'en esta salida ' : ''}todavía no entregó nada. ¿Está yendo a la zona o no arrancó?` });
     if (e === 'Sin movimiento' || e === 'Parado hace rato') L.push({ id: 'parado' + c.id + '-' + (c.ultimo || 'ini'), cid: c.id, nivel: e === 'Parado hace rato' ? 'alta' : '', orden: 2,
       titulo: `${e}: ${c.nombre}`, detalle: `Hace ${tcMinsSin(c)} min que no entrega ni marca nada. Le quedan ${c.camino} en camino.${c.fin ? ' (En la app tocó terminar ruta.)' : ''}` });
     const ll = tcLlegada(c);
     if (ll && ll.tarde) L.push({ id: 'tarde' + c.id, cid: c.id, nivel: '', orden: 3,
       titulo: `A este ritmo termina a las ${tcHora(ll.eta)}: ${c.nombre}`,
       detalle: `Le faltan ${tcFalta(c)} paquetes${c.dir ? ` (${c.dir.faltan} direcciones)` : ''} y viene haciendo ${ll.ritmo} visitas por hora. No llega antes de las ${TC_LIMITE_HORA}.` });
-    if (e === 'Terminó' && tcEsHoy() && !tcD.reportes[c.id] && tcMinsSin(c) >= 10) L.push({ id: 'fin' + c.id, cid: c.id, nivel: 'info', fin: true, orden: 5,
+    if (e.startsWith('Terminó') && tcEsHoy() && !tcD.reportes[c.id] && tcMinsSin(c) >= 10) L.push({ id: 'fin' + c.id, cid: c.id, nivel: 'info', fin: true, orden: 5,
       titulo: `Terminó: ${c.nombre}`, detalle: `No le quedan paquetes en camino. Entregó ${c.ent} de ${c.asig}${c.ne ? `, ${c.ne} no entregados` : ''}. Revisá y mandale el reporte de fin de ruta.` });
   });
   tcD.novedades.forEach(n => L.push({ id: 'nov' + n.id, cid: n.cid, nivel: 'alta', orden: 1,
