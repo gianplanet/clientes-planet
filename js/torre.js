@@ -135,9 +135,18 @@ const tcFalta = c => c.camino + (c.planta || 0);
 const tcPctRuta = c => c.asig ? Math.min(100, Math.round((c.ent + c.ne) / c.asig * 100)) : 0;
 const TC_LIMITE_HORA = 21;
 // A qué hora termina con el ritmo de esta salida (visitas por hora desde que salió). null si todavía no se puede saber.
+// El ritmo se mide desde la primera entrega de la salida (así no cuenta el viaje del depósito a la zona).
+// Si la salida no la tiene anotada (datos de antes), se busca la primera entrega en la Actividad.
+function tcPrimeraVisita(c, s) {
+  if (!s) return c.primer || tcD.desde;
+  if (s.prim) return s.prim;
+  const ev = tcD.eventos.filter(e => e.cid === c.id && e.cuando >= s.en);
+  const e = ev.find(x => x.tipo === 'ent') || ev.find(x => x.tipo === 'ne');
+  return e ? e.cuando : s.en;
+}
 function tcLlegada(c) {
   const falta = tcFalta(c), s = tcUltimaSalida(c), enSalida = tcHechasSalida(c);
-  const hechas = enSalida ?? c.ent + c.ne, desde = enSalida != null ? s.en : c.primer || tcD.desde;
+  const hechas = enSalida ?? c.ent + c.ne, desde = tcPrimeraVisita(c, s);
   if (!falta || !tcSalio(c) || !desde || hechas < 5 || !tcEsHoy()) return null;
   const horas = Math.max(0.5, (tcD.ahora - desde) / 3600000);
   const ritmo = hechas / horas;
