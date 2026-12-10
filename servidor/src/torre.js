@@ -147,9 +147,10 @@ function deLaJornada(fechaHora, fecha) {
 }
 // Lo que importa de la ficha de un no entregado. Si el último no entregado es de otro día (un paquete
 // reprogramado que volvió a la ruta), queda como 'anterior': no cuenta para hoy ni genera alerta.
-export const ajeno = (quien, chofer) => !!limpio(quien) && norm(quien) !== 'sistema' && norm(quien) !== norm(chofer);
-// No son no entregados del chofer: de otro día, cargados por otra persona, o todavía por volver a mirar
-export const NE_NO_SUYOS = ['anterior', 'ajeno', 'releer'];
+// Lo cargó otra persona ("Sistema" no cuenta: así entran los de las logísticas)
+const ajeno = (quien, chofer) => !!limpio(quien) && norm(quien) !== 'sistema' && norm(quien) !== norm(chofer);
+// No son no entregados del chofer de hoy: de otro día (o reasignados), o todavía por volver a mirar
+export const NE_NO_SUYOS = ['anterior', 'releer'];
 export function datosFicha(f, did, fecha, chofer) {
   const hist = (f.historial || []).filter((x) => ESTADOS_NE[Number(x.estado)]);
   const hNe = hist[hist.length - 1] || {};
@@ -157,11 +158,15 @@ export function datosFicha(f, did, fecha, chofer) {
   if (hNe.fecha && !deLaJornada(hNe.fecha, fecha)) {
     return { hNe, fotos, cumple: 'anterior', motivo: `no entregado del ${String(hNe.fecha).slice(0, 5)}: vino de otro día`, obs: [] };
   }
-  // Lo cargó otra persona (por ejemplo, alguien de la oficina al asignarle paquetes que ya estaban no
-  // entregados): no es un no entregado del chofer. Queda aparte para revisar qué pasó con el paquete.
-  // "Sistema" no cuenta como otra persona: así entran los de las logísticas.
+  // Reasignado: a la mañana, al volver a asignar paquetes que ya estaban no entregados, el no entregado
+  // queda de nuevo a nombre de quien lo asigna (por ejemplo, Facundo Pilotti a las 9). Si lo último lo
+  // marcó otra persona y el paquete ya venía no entregado de un día anterior, es de otro día.
+  // Si no venía de antes (por ejemplo, lo cargó alguien porque al chofer le falló la app), cuenta para el chofer.
   if (ajeno(hNe.quien, chofer)) {
-    return { hNe, fotos, cumple: 'ajeno', motivo: `lo cargó ${limpio(hNe.quien)}`, obs: [] };
+    const previo = hist.slice(0, -1).reverse().find((h) => h.fecha && !deLaJornada(h.fecha, fecha));
+    if (previo) {
+      return { hNe, fotos, cumple: 'anterior', motivo: `no entregado del ${String(previo.fecha).slice(0, 5)}: se lo volvieron a asignar (lo marcó ${limpio(hNe.quien)})`, obs: [] };
+    }
   }
   return { hNe, fotos, ...clasificar(f, `${fecha.slice(8, 10)}/${fecha.slice(5, 7)}`, chofer) };
 }
@@ -498,14 +503,15 @@ async function actualizarDirecciones(db, fuente, { fecha, ahora, choferes, leida
 async function cotejarNoEntregados(db, fecha, rutas, choferes) {
   const cids = Object.keys(rutas).filter((cid) => rutas[cid]);
   if (!cids.length) return [];
-  const { results } = await db.prepare(`SELECT did, cid, final FROM torre_ne WHERE fecha = ? AND cumple NOT IN ('anterior', 'releer')
+  // También los de otro día que le reasignaron: si los entrega en la 2da visita, queda anotado quién
+  const { results } = await db.prepare(`SELECT did, cid, final, cumple FROM torre_ne WHERE fecha = ? AND cumple != 'releer'
                                         AND final IN ('', 'otro') AND cid IN (${cids.map(() => '?').join(',')})`).bind(fecha, ...cids).all();
   const st = [];
   for (const n of results) {
     const e = ((rutas[n.cid] && rutas[n.cid].dataEnvios) || {})[n.did];
     if (e && ENTREGADOS.has(Number(e.estado_envio))) {
       st.push(db.prepare("UPDATE torre_ne SET final = 'entregado', final_quien = ? WHERE fecha = ? AND did = ?").bind(choferes[n.cid] ? choferes[n.cid].nombre : '', fecha, n.did));
-    } else if (!e && n.final === '') {
+    } else if (!e && n.final === '' && n.cumple !== 'anterior') {   // un reasignado que ya no está: se ve al cerrar el día
       st.push(db.prepare("UPDATE torre_ne SET final = 'mirar' WHERE fecha = ? AND did = ?").bind(fecha, n.did));
     }
   }
@@ -652,9 +658,9 @@ export async function datosTorre(db, me, p) {
     choferes,
     eventos: ev.results,
     ne: neHoy.map((x) => ({ ...x, obs: json(x.obs, []), fotos: json(x.fotos, []) })),
-    neOtroDia: ne.results.filter((x) => x.cumple === 'anterior' || x.cumple === 'releer').length,
-    // Cargados por otra persona (no son del chofer): aparte, para revisar qué pasó con el paquete
-    neAjenos: ne.results.filter((x) => x.cumple === 'ajeno').map((x) => ({ ...x, obs: json(x.obs, []), fotos: json(x.fotos, []) })),
+    neOtroDia: ne.results.length - neHoy.length,
+    // De otro día (reasignados): aparte, con cómo terminaron (por ejemplo, entregado en 2da visita y por quién)
+    neAnteriores: ne.results.filter((x) => x.cumple === 'anterior').map((x) => ({ ...x, obs: json(x.obs, []), fotos: json(x.fotos, []) })),
     // Hoy: las de ahora. Un día anterior: las que quedaron guardadas ese día.
     asignaciones: fecha === hoy ? Object.fromEntries(asig.results.map((a) => [a.cid, a.usuario])) : json(d && d.asignaciones, {}),
     alertas: Object.fromEntries(ale.results.map((a) => [a.alerta, a])),

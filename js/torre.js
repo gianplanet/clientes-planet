@@ -50,7 +50,7 @@ async function tcCargar() {
   tcPrimera = false;
   tcD = res;
   // Los no entregados que después se entregaron (él en 2da visita, u otro chofer) van aparte: no cuentan
-  tcD.neAjenos = tcD.neAjenos || [];
+  tcD.neAnteriores = tcD.neAnteriores || [];
   tcD.neEntregados = tcD.ne.filter(n => n.final === 'entregado');
   tcD.ne = tcD.ne.filter(n => n.final !== 'entregado');
   tcProxima = res.proxima;
@@ -436,11 +436,13 @@ const tcEvento = ev => `<div class="tc-ev"><span class="h">${tcHora(ev.cuando)}<
 function tcChipNE(n) {
   if (n.cumple === 'si') return '<span class="tc-chip tc-ok">Foto y observación OK</span>';
   if (n.cumple === 'revisar') return `<span class="tc-chip tc-ojo">Revisar: ${esc(n.motivo)}</span>`;
-  if (n.cumple === 'ajeno') return `<span class="tc-chip tc-info">No cuenta para el chofer: ${esc(n.motivo)}</span>`;
+  if (n.cumple === 'anterior') return `<span class="tc-chip tc-info">De otro día: ${esc(n.motivo.replace(/^no entregado /, ''))}</span>`;
   return `<span class="tc-chip tc-mal">${esc(n.motivo.charAt(0).toUpperCase() + n.motivo.slice(1))}</span>`;
 }
 // "Se entregó después: lo entregó Juan Pérez a las 17:40" / "lo entregó él mismo en otra visita"
 function tcTextoFinal(n) {
+  // Reasignado de otro día que se entregó hoy: entregado en la 2da visita y por quién
+  if (n.cumple === 'anterior') return `Entregado en la 2da visita por ${esc(n.final_quien || n.chofer)}${n.final_hora ? ' a las ' + esc(n.final_hora) : ''}`;
   const mismo = !n.final_quien || normalizar(n.final_quien) === normalizar(n.chofer);
   return `Se entregó después${mismo ? ', él mismo en otra visita' : ': lo entregó ' + esc(n.final_quien)}${n.final_hora ? ' a las ' + esc(n.final_hora) : ''}`;
 }
@@ -515,17 +517,17 @@ function tcConfirmar(id) {
 // ── No entregados y actividad ──
 function tcVistaNE() {
   const mio = n => !tcSoloMias || tcAsig(n.cid) === tcYo();
-  const todos = tcD.ne.filter(mio), despues = tcD.neEntregados.filter(mio), ajenos = tcD.neAjenos.filter(mio);
-  const aparte = { despues, ajenos };
+  const todos = tcD.ne.filter(mio), despues = tcD.neEntregados.filter(mio), otroDia = tcD.neAnteriores.filter(mio);
+  const aparte = { despues, otroDia };
   const cnt = k => aparte[k] ? aparte[k].length : todos.filter(n => k === 'todos' || n.cumple === k).length;
   const lista = aparte[tcNeFiltro] || todos.filter(n => tcNeFiltro === 'todos' || n.cumple === tcNeFiltro);
   const total = tcD.choferes.reduce((t, c) => t + c.ne, 0);
-  const ayuda = { despues: 'Los entregó el mismo chofer en otra visita, u otro chofer: no cuentan como no entregados', ajenos: 'Los cargó otra persona (no el chofer), por ejemplo al asignarle paquetes que ya estaban no entregados: no cuentan para el chofer. Revisá qué pasó con cada paquete.' };
-  return `<div class="tc-ctrl">${[['todos', 'Todos'], ['no', 'Sin foto u observación'], ['revisar', 'Para revisar'], ['si', 'OK'], ['despues', 'Se entregaron después'], ['ajenos', 'Cargados por otra persona']].map(x =>
+  const ayuda = { despues: 'Los entregó el mismo chofer en otra visita, u otro chofer: no cuentan como no entregados', otroDia: 'No entregados de días anteriores que le volvieron a asignar: no se mezclan con los de hoy. Si los entrega en la 2da visita, queda anotado quién.' };
+  return `<div class="tc-ctrl">${[['todos', 'Todos'], ['no', 'Sin foto u observación'], ['revisar', 'Para revisar'], ['si', 'OK'], ['despues', 'Se entregaron después'], ['otroDia', 'De otros días (reasignados)']].map(x =>
       `<button class="client-chip ${tcNeFiltro === x[0] ? 'active' : ''}" onclick="tcNeFiltro='${x[0]}';tcPintar()" ${ayuda[x[0]] ? `title="${ayuda[x[0]]}"` : ''}>${x[1]} <span class="cnt">${cnt(x[0])}</span></button>`).join('')}<span class="tc-sep"></span>
     <select onchange="tcSoloMias=this.value==='1';tcPintar()"><option value="0" ${!tcSoloMias ? 'selected' : ''}>De todos</option><option value="1" ${tcSoloMias ? 'selected' : ''}>De mis choferes</option></select>
     <span class="tc-sub">${tcD.ne.length} de ${total} no entregados del día con detalle${tcD.neOtroDia ? ` · <span title="Paquetes reprogramados que volvieron a la ruta y siguen como no entregados de otro día. No cuentan para hoy; al cerrar el día se vuelven a mirar por si el chofer los visitó de nuevo.">${tcD.neOtroDia} de otros días no se cuentan</span>` : ''}</span>
-    ${tcD.ne.length || tcD.neEntregados.length || tcD.neAjenos.length ? '<button class="btn-secondary" onclick="tcExcelNe()" title="Todos los no entregados del día: con foto y observación, incompletos y para revisar">⬇ Excel</button>' : ''}</div>
+    ${tcD.ne.length || tcD.neEntregados.length || tcD.neAnteriores.length ? '<button class="btn-secondary" onclick="tcExcelNe()" title="Todos los no entregados del día: con foto y observación, incompletos y para revisar">⬇ Excel</button>' : ''}</div>
     ${lista.length ? lista.map(n => tcTarjetaNE(n, true)).join('') : '<div class="tc-vacio">Todavía no hay no entregados con detalle.</div>'}
     <p class="tc-nota">La torre trae la ficha solo de los envíos que pasan a no entregado, y repasa de a poco los que ya estaban, para no cargar Lightdata. La regla de foto y observación es la misma del control de no entregados.</p>`;
 }
@@ -533,17 +535,17 @@ function tcVistaNE() {
 function tcExcelNe() {
   const RES = { si: 'Completo', no: 'Incompleto', revisar: 'Para revisar' };
   const zonaDe = cid => { const c = tcD.choferes.find(x => x.id === cid); return c ? c.zona || '' : ''; };
-  const lista = [...tcD.ne, ...tcD.neEntregados, ...tcD.neAjenos].sort((a, b) => a.chofer.localeCompare(b.chofer, 'es') || String(a.hora).localeCompare(String(b.hora)));
+  const lista = [...tcD.ne, ...tcD.neEntregados, ...tcD.neAnteriores].sort((a, b) => a.chofer.localeCompare(b.chofer, 'es') || String(a.hora).localeCompare(String(b.hora)));
   const cuenta = k => tcD.ne.filter(n => n.cumple === k).length;
   const estadoDia = tcD.cierre === 'cerrado' ? 'Día cerrado: números finales.' : tcEsHoy() && !tcD.cerrado ? 'Día en curso: puede cambiar.' : 'Día sin cerrar todavía: puede cambiar.';
   const E = (v, e = 'celda') => ({ v, e });
   const filas = [
     [E(`No entregados · ${tcFechaLinda(tcD.fecha)}`, 'titulo')],
-    [E(`${tcD.ne.length} no entregados: ${cuenta('si')} completos, ${cuenta('no')} incompletos, ${cuenta('revisar')} para revisar.${tcD.neEntregados.length ? ` Además ${tcD.neEntregados.length} que se entregaron después (no cuentan).` : ''}${tcD.neAjenos.length ? ` ${tcD.neAjenos.length} cargados por otra persona (no cuentan para el chofer).` : ''} ${estadoDia}`, 'sub')],
+    [E(`${tcD.ne.length} no entregados: ${cuenta('si')} completos, ${cuenta('no')} incompletos, ${cuenta('revisar')} para revisar.${tcD.neEntregados.length ? ` Además ${tcD.neEntregados.length} que se entregaron después (no cuentan).` : ''} ${estadoDia}`, 'sub')],
     [],
     ['Chofer', 'Zona', 'Envío', 'Estado', 'Hora', 'Cliente', 'Dirección', 'Foto', 'Observación del chofer', 'Resultado', 'Qué falta / por qué', 'Cómo terminó', 'Fotos'].map(t => E(t, 'encabezado')),
     ...lista.map(n => [E(n.chofer), E(zonaDe(n.cid)), E(Number(n.did) || n.did), E(n.estado), E(n.hora), E(n.cliente), E(tcDireccion(n.direccion, n.localidad), 'ajustar'),
-      E(n.fotos.length ? 'Sí' : 'No'), E(n.obs.join(' / '), 'ajustar'), E(n.final === 'entregado' || n.cumple === 'ajeno' ? 'No cuenta' : RES[n.cumple] || n.cumple), E(n.motivo, 'ajustar'),
+      E(n.fotos.length ? 'Sí' : 'No'), E(n.obs.join(' / '), 'ajustar'), E(n.cumple === 'anterior' ? 'De otro día' : n.final === 'entregado' ? 'No cuenta' : RES[n.cumple] || n.cumple), E(n.motivo, 'ajustar'),
       E(n.final === 'entregado' ? tcTextoFinal(n) : n.final === 'otro' ? 'Lo tiene otro chofer, sin entregar' : 'Sigue no entregado', 'ajustar'), E(n.fotos.join(' '), 'ajustar')]),
   ];
   descargarArchivo(crearXlsx({ nombre: 'No entregados', pie: `Torre de control · No entregados ${tcD.fecha}`, anchos: [26, 12, 11, 20, 7, 16, 34, 6, 34, 13, 30, 30, 40], filas, combinar: ['A1:M1', 'A2:M2'], horizontal: true }),

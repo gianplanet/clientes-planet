@@ -197,31 +197,39 @@ describe('torre: el lector', () => {
     expect(results.map((x) => x.texto)).toEqual(['puso 20 paquetes en camino', 'salió a repartir (20 en camino)']);
   });
 
-  it('un no entregado que cargó otra persona no cuenta para el chofer; "Sistema" sí (logísticas)', async () => {
+  it('un no entregado de antes que le vuelven a asignar (lo marca otra persona a la mañana) es de otro día', async () => {
     const fichaCompleta = {
       historial: [{ estado: '6', fecha: '04/12/2026 12:03', quien: 'Lucas Roa' }],
       Observaciones: [{ fecha: '04/12/2026 12:03', observacion: 'nadie en domicilio', quien: 'Lucas Roa' }],
       imagenes: [{ nombre: 'img_1.jpg' }],
     };
-    const deOtro = { ...fichaCompleta, historial: [{ estado: '6', fecha: '04/12/2026 09:09', quien: 'Facundo Pilotti' }] };
-    const deSistema = { ...fichaCompleta, historial: [{ estado: '6', fecha: '04/12/2026 11:00', quien: 'Sistema' }] };
+    // 501: no entregado ayer por Lucas; hoy a las 9:09 Facundo se lo vuelve a asignar → de otro día
+    const reasignado = { ...fichaCompleta, historial: [{ estado: '6', fecha: '03/12/2026 21:59', quien: 'Lucas Roa' }, { estado: '6', fecha: '04/12/2026 09:09', quien: 'Facundo Pilotti' }] };
+    // 502: lo cargó Facundo hoy, sin no entregado de antes (al chofer le falló la app) → cuenta para el chofer
+    const porElChofer = { ...fichaCompleta, historial: [{ estado: '6', fecha: '04/12/2026 13:00', quien: 'Facundo Pilotti' }] };
     const f = falso({
       choferes: { 1: ch(40, 10, 0, 30) },
       rutas: { 1: { 501: { estado_envio: '6' }, 502: { estado_envio: '6' }, 503: { estado_envio: '6' } } },
-      fichas: { 501: deOtro, 502: deSistema, 503: fichaCompleta },
+      fichas: { 501: reasignado, 502: porElChofer, 503: fichaCompleta },
     });
     await leerTorre(db, f, MEDIODIA);
     f.estado.choferes = { 1: ch(40, 10, 3, 27) };
     await leerTorre(db, f, MEDIODIA + 5 * MIN);
     const { results } = await db.prepare('SELECT did, cumple, motivo FROM torre_ne ORDER BY did').all();
-    expect(results[0]).toEqual({ did: '501', cumple: 'ajeno', motivo: 'lo cargó Facundo Pilotti' });
-    expect(results[1].cumple).not.toBe('ajeno');
+    expect(results[0]).toEqual({ did: '501', cumple: 'anterior', motivo: 'no entregado del 03/12: se lo volvieron a asignar (lo marcó Facundo Pilotti)' });
+    expect(results[1].cumple).not.toBe('anterior');
     expect(results[2].cumple).toBe('si');
     const { torre } = await conTorre();
     const d = await torre({ action: 'torre_datos', fecha: jornada(MEDIODIA) });
     expect(d.ne.map((x) => x.did).sort()).toEqual(['502', '503']);
-    expect(d.neAjenos.map((x) => x.did)).toEqual(['501']);
+    expect(d.neAnteriores.map((x) => x.did)).toEqual(['501']);
     expect(d.choferes[0]).toMatchObject({ ne: 2 });
+    // Lo entrega en la 2da visita: queda anotado (sigue siendo de otro día, no se mezcla)
+    f.estado.rutas[1][501] = { estado_envio: '9' };
+    f.estado.choferes = { 1: ch(40, 11, 2, 27) };
+    await leerTorre(db, f, MEDIODIA + 40 * MIN);
+    const fila = await db.prepare("SELECT cumple, final, final_quien FROM torre_ne WHERE did = '501'").first();
+    expect(fila).toEqual({ cumple: 'anterior', final: 'entregado', final_quien: 'Lucas Roa' });
   });
 
   it('un no entregado viejo que le reasignan no cuenta como salida', async () => {
