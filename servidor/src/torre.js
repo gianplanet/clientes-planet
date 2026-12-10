@@ -78,7 +78,9 @@ export function direccionCompleta(direccion, localidad) {
 }
 const NO_SON = new Set(NO_SON_CHOFERES.map(norm));
 // Además, los nombres armados con una sola letra repetida ("AAAAA AAAAA", "BBBBB BBBBB"…) son cuentas internas
-export const noEsChofer = (nombre) => NO_SON.has(norm(nombre)) || /^([a-z])\1{3,}( \1{3,})*$/.test(norm(nombre));
+// Y las cuentas "tomorrow" (DGT Diego Tomorrow, JRT jorgeramireztomorrow…): ahí se carga la próxima ruta del chofer
+// mientras reparte, para no marearlo; no son choferes en la calle (Gian, 10/12/2026)
+export const noEsChofer = (nombre) => NO_SON.has(norm(nombre)) || /^([a-z])\1{3,}( \1{3,})*$/.test(norm(nombre)) || /tomorrow/.test(norm(nombre));
 export const tipoDe = (nombre) => (/logistica|mensajeria|punto alas/.test(norm(nombre)) ? 'logistica' : 'chofer');
 // "SUR 7 - Z5" → zona "SUR 7" (el sufijo es el nivel de tarifa) y región "SUR"
 export function zonaLimpia(z) {

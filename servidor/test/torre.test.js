@@ -82,7 +82,7 @@ describe('torre: el lector', () => {
 
   it('las cuentas internas del depósito no son choferes', async () => {
     const { noEsChofer } = await import('../src/torre.js');
-    for (const n of ['CC CHICOS CHICOS', 'AAAAA AAAAA', 'CCCCC  CCCCC', 'BBBBB BBBBB', 'Fernando Dads', 'DD Deposito Deposito']) expect(noEsChofer(n)).toBe(true);
+    for (const n of ['CC CHICOS CHICOS', 'AAAAA AAAAA', 'CCCCC  CCCCC', 'BBBBB BBBBB', 'Fernando Dads', 'DD Deposito Deposito', 'DGT Diego Tomorrow', 'JRT jorgeramireztomorrow']) expect(noEsChofer(n)).toBe(true);
     for (const n of ['Lucas Roa', 'Ana Aaaa', 'Federico Prato']) expect(noEsChofer(n)).toBe(false);
   });
 
