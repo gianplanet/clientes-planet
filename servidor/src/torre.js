@@ -48,6 +48,7 @@ const NO_SON_CHOFERES = [
   'Esperando Info', 'Siniestro Perdida / Robo', 'lightdata lightdata', 'NOVISITADO ZONA PELIGROSA',
   'NOVISITADO COMERCIAL', 'NO VINO DIRECTO', 'Nume esperando el ok devolucion', 'Global Global',
   'NO SALE SAIRES', 'NO SALE MMS PACK', 'Moto Moto', 'Mediodia doce 12',
+  'CC CHICOS CHICOS',   // asignación del depósito (Gian, 10/12/2026)
 ];
 export const ACCIONES_ALERTA = ['Llamé al chofer', 'Se reprogramó', 'Se reasignó a otro chofer', 'Le escribí al cliente', 'Falsa alarma', 'Otro'];
 
