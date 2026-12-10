@@ -1536,3 +1536,19 @@ body {
 
 .cob-aclara { flex-basis: 100%; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
 .cob-guia-btn { margin-left: auto; align-self: center; }
+
+/* Colectas: elegir chofer con buscador */
+.col-elegir { font: inherit; font-size: 13px; text-align: left; padding: 7px 28px 7px 10px; border: 1px solid var(--input-border); border-radius: var(--radius-sm); background: var(--input-bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2364748b'/%3E%3C/svg%3E") no-repeat right 10px center; color: var(--text); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 150px; max-width: 100%; }
+.col-elegir.vacio { color: var(--text-secondary); }
+.col-elegir:hover { border-color: var(--primary); }
+.field .col-elegir { width: 100%; }
+.col-pick { position: fixed; z-index: 1000; background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 6px; }
+.col-pick-busca { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 8px 10px; border: 1px solid var(--input-border); border-radius: var(--radius-sm); background: var(--input-bg); color: var(--text); margin-bottom: 4px; }
+.col-pick-lista { max-height: 280px; overflow-y: auto; }
+.col-pick-grupo { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); padding: 8px 8px 3px; }
+.col-pick-op { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; border: none; background: none; text-align: left; font: inherit; font-size: 13px; color: var(--text); padding: 7px 8px; border-radius: var(--radius-sm); cursor: pointer; }
+.col-pick-op:hover, .col-pick-op.primero { background: var(--input-bg); }
+.col-pick-op.actual { font-weight: 600; color: var(--primary); }
+.col-pick-op b { font-size: 11px; color: var(--text-secondary); background: var(--input-bg); border-radius: 10px; padding: 0 7px; }
+.col-pick-op.sin { color: var(--text-secondary); border-top: 1px solid var(--card-border); border-radius: 0; margin-top: 4px; }
+.col-pick-vacio { padding: 10px 8px; font-size: 13px; color: var(--text-secondary); }

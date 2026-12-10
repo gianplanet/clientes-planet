@@ -47,6 +47,17 @@ test('agregar un cliente, cargarlo en el día, retirar y llegar a la base', asyn
 
   const fila = page.locator('.col-fila', { hasText: cliente }).last();
   await expect(fila).toContainText('depósito 12:00');
+
+  // Chofer con buscador: se saca, y se vuelve a poner escribiendo parte del nombre + Enter
+  const nombre = await page.evaluate((cli) => colChofer(colPuntos.find((p) => p.cliente === cli).chofer_id).nombre, cliente);
+  await fila.locator('.col-chofer').click();
+  await expect(page.locator('.col-pick')).toContainText('Habitual de este cliente');
+  await page.locator('.col-pick-op.sin').click();
+  await expect(fila.locator('.col-chofer')).toHaveText('Sin chofer');
+  await fila.locator('.col-chofer').click();
+  await page.locator('.col-pick-busca').fill(nombre.slice(0, 6));
+  await page.locator('.col-pick-busca').press('Enter');
+  await expect(fila.locator('.col-chofer')).toContainText(nombre);
   await fila.locator('.col-paq').fill('38');
   await fila.locator('.col-paq').dispatchEvent('change');
   await fila.locator('text=Retiró').click();

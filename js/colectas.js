@@ -257,12 +257,6 @@ function colPintarDia() {
   $('col-lista').innerHTML = lista.map(colFilaHtml).join('');
 }
 
-function colOpcionesChofer(sel) {
-  const activos = colChoferes.filter(c => c.activo || c.id === sel);
-  return '<option value="">Sin chofer</option>' + activos.map(c =>
-    `<option value="${c.id}"${c.id === sel ? ' selected' : ''}>${esc(c.nombre)}${c.flete ? ' (flete)' : ''}</option>`).join('');
-}
-
 // "→ 13:52 (12 min)": del primer al último paquete colectado (Lightdata)
 function colTramo(c) {
   const a = colMin(c.retiro), b = colMin(c.ultimo_paq);
@@ -317,7 +311,7 @@ function colFilaHtml(c) {
     </div>
     <div class="col-acc">
       ${colConfHtml(c)}
-      <select class="col-chofer" onchange="colGuardar(${c.id}, { chofer_id: this.value })" aria-label="Chofer">${colOpcionesChofer(c.chofer_id)}</select>
+      ${colElegirChoferHtml(c)}
       <input class="col-paq" type="number" min="0" inputmode="numeric" placeholder="paq." value="${c.paquetes ?? ''}"
              onchange="colGuardar(${c.id}, { paquetes: this.value })" aria-label="Paquetes">
       ${accion}
@@ -360,7 +354,7 @@ function colEditar(id) {
         <select id="ce-motivo">${COL_MOTIVOS.map(m => `<option${c.motivo === m ? ' selected' : ''}>${m}</option>`).join('')}</select></div>
       <div class="field"><label>Horario de colecta</label><input type="time" id="ce-horario" value="${esc(c.horario)}"></div>
       <div class="field"><label>Llegada estimada al depósito</label><input type="time" id="ce-llegada-prog" value="${esc(c.llegada_prog)}"></div>
-      <div class="field"><label>Chofer</label><select id="ce-chofer">${colOpcionesChofer(c.chofer_id)}</select></div>
+      <div class="field"><label>Chofer</label>${colCampoChofer('ce-chofer', c.chofer_id, c.punto_id)}</div>
       <div class="field"><label>Paquetes</label><input type="number" min="0" id="ce-paq" value="${c.paquetes ?? ''}"></div>
       <div class="field"><label>Costo <span class="field-hint">(se calcula solo; si lo cambiás queda fijo)</span></label><input type="number" min="0" step="500" id="ce-costo" value="${c.costo || 0}"></div>
       <div class="field col-ancho"><label>Observación</label><input type="text" id="ce-obs" maxlength="300" value="${esc(c.obs)}"></div>
@@ -419,7 +413,7 @@ function colAbrirAgregar() {
       <input type="search" id="ca-busca" autocomplete="off" placeholder="Escribí el nombre, la dirección o la localidad…" oninput="colSugerir(this.value)"></div>
     <div class="col-sug" id="ca-sug"></div>
     <div class="col-form">
-      <div class="field"><label>Chofer</label><select id="ca-chofer">${colOpcionesChofer(null)}</select></div>
+      <div class="field"><label>Chofer</label>${colCampoChofer('ca-chofer', null, 0)}</div>
       <div class="field"><label>Horario</label><input type="time" id="ca-horario"></div>
     </div>
     <p class="field-hint">¿No está en la lista? Primero dalo de alta en "Clientes de colecta".</p>
@@ -443,7 +437,7 @@ function colElegir(id) {
   colElegido = colPuntos.find(p => p.id === id);
   $('ca-busca').value = colElegido.cliente + ' · ' + colElegido.direccion;
   $('ca-sug').innerHTML = '';
-  $('ca-chofer').innerHTML = colOpcionesChofer(colElegido.chofer_id);
+  colPonerChofer('ca-chofer', colElegido.chofer_id);
   $('ca-horario').value = colElegido.horario || '';
 }
 
@@ -508,7 +502,7 @@ function colEditarPunto(id) {
       <div class="field"><label>Corte del cliente <span class="field-hint">(vacío = sin corte)</span></label><input type="time" id="cp-corte" value="${esc(p.corte)}"></div>
       <div class="field col-ancho"><label>Días que colecta</label>
         <div class="col-dias-elegir">${COL_DIAS.map(([d, t]) => `<label><input type="checkbox" value="${d}"${p.dias.includes(d) ? ' checked' : ''}> ${t}</label>`).join('')}</div></div>
-      <div class="field"><label>Chofer habitual</label><select id="cp-chofer" onchange="colSugerirCosto()">${colOpcionesChofer(p.chofer_id)}</select></div>
+      <div class="field"><label>Chofer habitual</label>${colCampoChofer('cp-chofer', p.chofer_id, 0, 'colSugerirCosto')}</div>
       <div class="field"><label>Km desde el depósito</label><input type="number" step="0.1" min="0" id="cp-km" value="${p.km ?? ''}" oninput="colSugerirCosto()"></div>
       <div class="field"><label>Costo de la colecta <span class="field-hint">(si el chofer la cobra)</span></label>
         <input type="number" step="500" min="0" id="cp-costo" value="${p.costo || 0}"><div class="field-hint" id="cp-costo-hint"></div></div>
