@@ -80,6 +80,12 @@ describe('torre: el lector', () => {
     expect(f.pedidos.nombres).toBe(1);                                      // los nombres se piden una vez
   });
 
+  it('las cuentas internas del depósito no son choferes', async () => {
+    const { noEsChofer } = await import('../src/torre.js');
+    for (const n of ['CC CHICOS CHICOS', 'AAAAA AAAAA', 'CCCCC  CCCCC', 'BBBBB BBBBB', 'Fernando Dads', 'DD Deposito Deposito']) expect(noEsChofer(n)).toBe(true);
+    for (const n of ['Lucas Roa', 'Ana Aaaa', 'Federico Prato']) expect(noEsChofer(n)).toBe(false);
+  });
+
   it('nunca lee dos veces en menos de 5 minutos, ni de 3 a 8 de la mañana', async () => {
     const f = falso({ choferes: { 1: ch(40, 10, 1, 29) } });
     await leerTorre(db, f, MEDIODIA);

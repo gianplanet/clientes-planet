@@ -48,7 +48,7 @@ const NO_SON_CHOFERES = [
   'Esperando Info', 'Siniestro Perdida / Robo', 'lightdata lightdata', 'NOVISITADO ZONA PELIGROSA',
   'NOVISITADO COMERCIAL', 'NO VINO DIRECTO', 'Nume esperando el ok devolucion', 'Global Global',
   'NO SALE SAIRES', 'NO SALE MMS PACK', 'Moto Moto', 'Mediodia doce 12',
-  'CC CHICOS CHICOS',   // asignación del depósito (Gian, 10/12/2026)
+  'CC CHICOS CHICOS', 'AAAAA AAAAA', 'CCCCC CCCCC', 'Fernando Dads',   // asignaciones internas del depósito (Gian, 10/12/2026)
 ];
 export const ACCIONES_ALERTA = ['Llamé al chofer', 'Se reprogramó', 'Se reasignó a otro chofer', 'Le escribí al cliente', 'Falsa alarma', 'Otro'];
 
@@ -77,7 +77,8 @@ export function direccionCompleta(direccion, localidad) {
   return partes.join(', ');
 }
 const NO_SON = new Set(NO_SON_CHOFERES.map(norm));
-export const noEsChofer = (nombre) => NO_SON.has(norm(nombre));
+// Además, los nombres armados con una sola letra repetida ("AAAAA AAAAA", "BBBBB BBBBB"…) son cuentas internas
+export const noEsChofer = (nombre) => NO_SON.has(norm(nombre)) || /^([a-z])\1{3,}( \1{3,})*$/.test(norm(nombre));
 export const tipoDe = (nombre) => (/logistica|mensajeria|punto alas/.test(norm(nombre)) ? 'logistica' : 'chofer');
 // "SUR 7 - Z5" → zona "SUR 7" (el sufijo es el nivel de tarifa) y región "SUR"
 export function zonaLimpia(z) {

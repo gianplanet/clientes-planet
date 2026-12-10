@@ -77,7 +77,9 @@ const tcNombreDe = u => { const p = tcD.equipo.find(x => x.usuario === u); retur
 const tcAv = u => `<span class="tc-av" style="background:${avatarColor(tcNombreDe(u))}">${esc((tcNombreDe(u) || '?')[0])}</span>`;
 const tcQuien = u => `<span class="tc-sigue">${tcAv(u)}${u === tcYo() ? 'Vos' : esc(tcNombreDe(u))}</span>`;
 const tcHora = ms => ms ? new Date(ms).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Argentina/Buenos_Aires' }) : '';
-function tcMinsSin(c) { const ref = c.ultimo || c.primer || tcD.desde; return ref ? Math.max(0, Math.round((tcD.ahora - ref) / 60000)) : 0; }
+// Desde cuándo no cambia: el último cambio, o si no hubo, cuando salió (o cuando la torre lo vio por primera vez)
+const tcRefMov = c => c.ultimo || (c.salidas && c.salidas[0] && c.salidas[0].en) || c.primer || tcD.desde;
+function tcMinsSin(c) { const ref = tcRefMov(c); return ref ? Math.max(0, Math.round((tcD.ahora - ref) / 60000)) : 0; }
 // Salidas del día: cuando puso en camino paquetes de hoy, o entregó algo. Lo que arrastra en camino de
 // ayer (deAyer) no cuenta como salida. Para datos de antes de que existieran las salidas, se estima.
 const tcHoyEnCamino = c => c.camino - (c.deAyer || 0);
@@ -116,7 +118,8 @@ function tcHechasSalida(c) {
 // Con turno fijo al mediodía o a la tarde: si volvió de una salida anterior a su turno, todavía le falta salir
 function tcFaltaSuTurno(c) {
   const fijo = tcTurnoFijo(c), desde = TC_INICIO_TURNO[fijo];
-  if (!desde || !tcEsHoy()) return false;
+  // Solo mientras su turno todavía puede arrancar (mediodía hasta las 14, tarde hasta las 17); después, terminó
+  if (!desde || !tcEsHoy() || tcHoraAR() >= desde + 3) return false;
   return !tcSalidas(c).some(s => !s.antes && tcHoraAR(s.en) >= desde - 1);
 }
 async function tcCambiarTurno(id, turno) {
@@ -373,7 +376,7 @@ function tcFila(c) {
   // Debajo del nombre, corto: zona · salida · turno fijo
   const sub = [c.zona, tcEsHoy() ? tcTextoSalida(c) : '', tcTurnoFijo(c) ? 'turno ' + tcTurnoFijo(c).toLowerCase() : '', c.tipo === 'logistica' ? 'logística' : ''].filter(Boolean).map(esc).join(' · ');
   const resto = [falta ? `<b>${falta}</b> ${falta === 1 ? 'falta' : 'faltan'}` : 'nada pendiente', c.dir && falta ? `${c.dir.faltan} dir.` : '', `${c.ent + c.ne} visitas`].filter(Boolean).join(' · ');
-  const mov = c.camino && tcSalio(c) ? (c.ultimo ? `hace ${m} min` : `sin cambios desde ${tcHora(tcD.desde)}`) : '';
+  const mov = c.camino && tcSalio(c) ? (c.ultimo ? `hace ${m} min` : `sin cambios desde ${tcHora(tcRefMov(c))}`) : '';
   const sigue = tcAsig(c.id);
   return `<tr class="tc-fila" onclick='tcAbrir(${jsArg(c.id)})'>
     <td class="tc-c-chofer"><b>${esc(c.nombre)}</b>${c.deAyer ? ` <span class="tc-chip tc-ojo" title="Terminó el último día con estos paquetes en camino y hoy los sigue teniendo">${c.deAyer} de ayer</span>` : ''}<div class="tc-sub">${sub || c.asig + ' paquetes'}</div></td>
