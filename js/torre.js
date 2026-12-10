@@ -10,6 +10,8 @@ let tcVer = 'mios';             // mios | libres | todos
 let tcGrupo = 'todos';          // todos | Choferes | Logísticas y mensajerías
 let tcZona = 'todas';           // todas | R:<región> | Z:<zona>
 let tcFiltro = 'todos';         // todos | calle | alerta | bajo
+let tcTurno = 'todos';          // todos (sin los que no tienen reparto hoy) | Mañana | Mediodía | Tarde | Todavía no salió | Sin reparto hoy
+let tcAgrupar = 'zona';         // zona | turno
 let tcAleVista = 'abiertas';    // abiertas | curso | resueltas
 let tcSoloMias = false;
 let tcNeFiltro = 'todos';
@@ -73,9 +75,30 @@ const tcAv = u => `<span class="tc-av" style="background:${avatarColor(tcNombreD
 const tcQuien = u => `<span class="tc-sigue">${tcAv(u)}${u === tcYo() ? 'Vos' : esc(tcNombreDe(u))}</span>`;
 const tcHora = ms => ms ? new Date(ms).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Argentina/Buenos_Aires' }) : '';
 function tcMinsSin(c) { const ref = c.ultimo || c.primer || tcD.desde; return ref ? Math.max(0, Math.round((tcD.ahora - ref) / 60000)) : 0; }
-// Salió: ya entregó o marcó un no entregado hoy (tener paquetes cargados no es haber salido)
-const tcSalio = c => !!c.primer || c.ent > 0;
-const tcHoraAR = () => new Date((tcD ? tcD.ahora : Date.now()) - 3 * 3600000).getUTCHours();
+// Salidas del día: cuando puso en camino paquetes de hoy, o entregó algo. Lo que arrastra en camino de
+// ayer (deAyer) no cuenta como salida. Para datos de antes de que existieran las salidas, se estima.
+const tcHoyEnCamino = c => c.camino - (c.deAyer || 0);
+function tcSalidas(c) {
+  if (c.salidas && c.salidas.length) return c.salidas;
+  if (tcHoyEnCamino(c) > 0) return [{ en: c.primer || tcD.desde, antes: c.primer ? 0 : 1 }];
+  return c.primer ? [{ en: c.primer }] : [];
+}
+const tcSalio = c => tcSalidas(c).length > 0 || c.ent > 0;
+const tcHoraAR = (ms = tcD ? tcD.ahora : Date.now()) => { const d = new Date(ms - 3 * 3600000); return d.getUTCHours() + d.getUTCMinutes() / 60; };
+// Turno según cuándo salió por primera vez hoy
+const TC_TURNOS = [['Mañana', 'salieron antes de las 11'], ['Mediodía', 'de 11 a 14'], ['Tarde', 'desde las 14'], ['Todavía no salió', 'con paquetes, sin salir'], ['Sin reparto hoy', 'solo pendientes de días anteriores']];
+function tcTurnoDe(c) {
+  const s = tcSalidas(c)[0];
+  if (s) { const h = s.antes ? 0 : tcHoraAR(s.en); return h < 11 ? 'Mañana' : h < 14 ? 'Mediodía' : 'Tarde'; }
+  if (c.planta > 0 || c.camino > 0) return 'Todavía no salió';
+  return 'Sin reparto hoy';
+}
+// "salió 08:46" · "salió antes de 08:01" · "salió 08:46 y 14:20"
+function tcTextoSalida(c) {
+  const s = tcSalidas(c);
+  return s.length ? 'salió ' + s.map(x => (x.antes ? 'antes de ' : '') + tcHora(x.en)).join(' y ') : '';
+}
+const tcMinsDesdeSalida = c => { const s = tcSalidas(c); return s.length ? Math.max(0, Math.round((tcD.ahora - s[s.length - 1].en) / 60000)) : 0; };
 // Lo que le falta: en camino (1ra, 2da visita y reprogramados) y lo que sigue en planta
 const tcFalta = c => c.camino + (c.planta || 0);
 const tcPctRuta = c => c.asig ? Math.min(100, Math.round((c.ent + c.ne) / c.asig * 100)) : 0;
@@ -96,8 +119,11 @@ const tcColorEf = e => e == null ? 'var(--text-muted)' : e >= 90 ? 'var(--succes
 function tcEstado(c) {
   // Lo primero: todo tiene que estar en camino. Lo que sigue en planta es que no tocó iniciar ruta.
   if (c.planta > 0) return tcSalio(c) ? ['Con paquetes en planta', 'tc-mal'] : ['No inició ruta', tcHoraAR() >= 10 ? 'tc-mal' : 'tc-info'];
-  if (!c.camino) return c.ent + c.ne ? ['Terminó', 'tc-ok'] : ['Sin salir', 'tc-info'];
+  if (!c.camino) return tcSalio(c) ? ['Terminó', 'tc-ok'] : c.ne ? ['Sin reparto hoy', 'tc-info'] : ['Sin salir', 'tc-info'];
+  if (tcHoyEnCamino(c) <= 0 && c.deAyer && !tcSalio(c)) return ['En camino de ayer', 'tc-ojo'];
   if (!tcSalio(c)) return ['Sin salir', 'tc-info'];
+  // Salió (puso paquetes en camino) pero todavía no entregó nada
+  if (!c.primer && !c.ent) return tcMinsDesdeSalida(c) >= 90 ? ['Sin entregas hace rato', 'tc-mal'] : ['En camino, sin entregas', 'tc-info'];
   const m = tcMinsSin(c);
   if (m >= 60) return ['Parado hace rato', 'tc-mal'];
   if (m >= 30) return ['Sin movimiento', 'tc-ojo'];
@@ -106,7 +132,8 @@ function tcEstado(c) {
 const tcGrupoDe = c => c.tipo === 'logistica' ? 'Logísticas y mensajerías' : 'Choferes';
 const tcRegionDe = c => c.region || 'Sin zona';
 const tcEnZona = c => tcZona === 'todas' || (tcZona.startsWith('R:') && tcRegionDe(c) === tcZona.slice(2)) || (tcZona.startsWith('Z:') && c.zona === tcZona.slice(2));
-const tcEnVista = c => !(tcVer === 'mios' && tcAsig(c.id) !== tcYo()) && !(tcVer === 'libres' && tcAsig(c.id)) && (tcGrupo === 'todos' || tcGrupoDe(c) === tcGrupo) && tcEnZona(c);
+const tcEnTurno = c => !tcEsHoy() || (tcTurno === 'todos' ? tcTurnoDe(c) !== 'Sin reparto hoy' : tcTurnoDe(c) === tcTurno);
+const tcEnVista = c => !(tcVer === 'mios' && tcAsig(c.id) !== tcYo()) && !(tcVer === 'libres' && tcAsig(c.id)) && (tcGrupo === 'todos' || tcGrupoDe(c) === tcGrupo) && tcEnZona(c) && tcEnTurno(c);
 // Regiones en orden (las que tienen más choferes primero; "Sin zona" al final)
 function tcRegiones(lista) {
   const n = {};
@@ -138,6 +165,12 @@ function tcAlertas() {
     if (c.planta > 0 && tcEsHoy() && (tcSalio(c) || tcHoraAR() >= 10)) L.push({ id: 'planta' + c.id, cid: c.id, nivel: 'alta', orden: 0,
       titulo: `${c.planta} ${c.planta === 1 ? 'paquete' : 'paquetes'} en planta: ${c.nombre}`,
       detalle: `No los puso en camino: no tocó iniciar ruta${c.camino ? ` (tiene ${c.camino} en camino)` : ''}. Llamalo para que inicie la ruta, o avisá a reprogramación si no los lleva.` });
+    if (c.deAyer > 0 && tcEsHoy()) L.push({ id: 'ayer' + c.id, cid: c.id, nivel: '', orden: 1,
+      titulo: `${c.deAyer} en camino de ayer sin cerrar: ${c.nombre}`,
+      detalle: `Terminó el último día con ${c.deAyer} ${c.deAyer === 1 ? 'paquete' : 'paquetes'} en camino y hoy los sigue teniendo. Preguntale si los tiene encima o si hay que cerrarlos.` });
+    if (e === 'Sin entregas hace rato') L.push({ id: 'sinent' + c.id + '-' + (tcSalidas(c).slice(-1)[0] || {}).en, cid: c.id, nivel: 'alta', orden: 2,
+      titulo: `Sin entregas hace ${tcMinsDesdeSalida(c)} min: ${c.nombre}`,
+      detalle: `Tiene ${tcHoyEnCamino(c)} en camino desde ${tcSalidas(c).slice(-1)[0].antes ? 'antes de ' : ''}las ${tcHora(tcSalidas(c).slice(-1)[0].en)} y todavía no entregó nada. ¿Está yendo a la zona o no arrancó?` });
     if (e === 'Sin movimiento' || e === 'Parado hace rato') L.push({ id: 'parado' + c.id + '-' + (c.ultimo || 'ini'), cid: c.id, nivel: e === 'Parado hace rato' ? 'alta' : '', orden: 2,
       titulo: `${e}: ${c.nombre}`, detalle: `Hace ${tcMinsSin(c)} min que no entrega ni marca nada. Le quedan ${c.camino} en camino.${c.fin ? ' (En la app tocó terminar ruta.)' : ''}` });
     const ll = tcLlegada(c);
@@ -201,17 +234,25 @@ function tcPintarReloj() {
 }
 
 function tcVistaSeg() {
-  const n = f => tcD.choferes.filter(c => f(c) && tcEnZona(c)).length;
+  const n = f => tcD.choferes.filter(c => f(c) && tcEnZona(c) && tcEnTurno(c)).length;
   const vv = [['mios', 'Mis choferes', n(c => tcAsig(c.id) === tcYo())], ['libres', 'Sin asignar', n(c => !tcAsig(c.id))], ['todos', 'Todos', n(() => true)]];
-  const lista = tcD.choferes.filter(c => tcEnVista(c) && tcPasaFiltro(c)).sort((a, b) => (a.zona || '~').localeCompare(b.zona || '~', 'es', { numeric: true }) || (b.camino > 0) - (a.camino > 0) || a.nombre.localeCompare(b.nombre));
+  const porTurno = tcAgrupar === 'turno';
+  const salidaDe = c => (tcSalidas(c)[0] || {}).en || Infinity;
+  const lista = tcD.choferes.filter(c => tcEnVista(c) && tcPasaFiltro(c)).sort((a, b) => porTurno ? salidaDe(a) - salidaDe(b) || a.nombre.localeCompare(b.nombre)
+    : (a.zona || '~').localeCompare(b.zona || '~', 'es', { numeric: true }) || (b.camino > 0) - (a.camino > 0) || a.nombre.localeCompare(b.nombre));
+  // Turnos: los que salieron a la mañana, al mediodía, a la tarde, los que no salieron y los que hoy no tienen reparto
+  const enTurnos = tcD.choferes.filter(c => !(tcVer === 'mios' && tcAsig(c.id) !== tcYo()) && !(tcVer === 'libres' && tcAsig(c.id)) && tcEnZona(c));
+  const turnos = [['todos', 'Todos los turnos', enTurnos.filter(c => tcTurnoDe(c) !== 'Sin reparto hoy').length], ...TC_TURNOS.map(([t, d]) => [t, t, enTurnos.filter(c => tcTurnoDe(c) === t).length, d])];
+  const ctrlTurnos = tcEsHoy() ? `<div class="tc-ctrl">${turnos.map(x => `<button class="client-chip ${tcTurno === x[0] ? 'active' : ''}" onclick="tcTurno='${x[0]}';tcPintar()" ${x[3] ? `title="${x[3]}"` : ''}>${x[1]} <span class="cnt">${x[2]}</span></button>`).join('')}
+    <span class="tc-sep"></span><select onchange="tcAgrupar=this.value;tcPintar()" aria-label="Agrupar"><option value="zona" ${!porTurno ? 'selected' : ''}>Agrupar por zona</option><option value="turno" ${porTurno ? 'selected' : ''}>Agrupar por turno</option></select></div>` : '';
   let cuerpo = '';
-  tcRegiones(lista).forEach(g => {
-    const del = lista.filter(c => tcRegionDe(c) === g);
+  (porTurno ? TC_TURNOS.map(t => t[0]) : tcRegiones(lista)).forEach(g => {
+    const del = lista.filter(c => (porTurno ? tcTurnoDe(c) : tcRegionDe(c)) === g);
     if (!del.length) return;
     const e = del.reduce((t, c) => t + c.ent, 0), x = del.reduce((t, c) => t + c.ne, 0), ef = e + x ? Math.round(e / (e + x) * 100) : 0;
     const libres = del.filter(c => !tcAsig(c.id)).map(c => c.id);
     const siguen = [...new Set(del.map(c => tcAsig(c.id)).filter(Boolean))];
-    cuerpo += `<tr class="tc-grupo"><td colspan="10"><div class="tc-grupo-fila"><b>${g === 'Sin zona' ? 'Sin zona' : 'Zona ' + esc(g)}</b><span class="tc-sub">${del.length} · efectividad <b style="color:${tcColorEf(ef)}">${ef}%</b> · ${x} no entregados</span>
+    cuerpo += `<tr class="tc-grupo"><td colspan="10"><div class="tc-grupo-fila"><b>${porTurno ? esc(g) + ' <span class="tc-sub">· ' + esc((TC_TURNOS.find(t => t[0] === g) || [])[1] || '') + '</span>' : g === 'Sin zona' ? 'Sin zona' : 'Zona ' + esc(g)}</b><span class="tc-sub">${del.length} · efectividad <b style="color:${tcColorEf(ef)}">${ef}%</b> · ${x} no entregados</span>
       ${siguen.length ? `<span class="tc-sub tc-siguen">la siguen ${siguen.map(tcAv).join('')}</span>` : ''}
       ${libres.length ? `<button class="tc-mini p" style="margin-left:auto" onclick='tcAsignar(${jsArg(libres)}, tcYo())'>Tomar los ${libres.length} libres</button>` : ''}</div></td></tr>` + del.map(tcFila).join('');
   });
@@ -220,6 +261,7 @@ function tcVistaSeg() {
     <select onchange="tcZona=this.value;tcPintar()" aria-label="Zona"><option value="todas">Todas las zonas</option>${tcRegiones(tcD.choferes).map(r => `<optgroup label="${esc(r)}"><option value="R:${esc(r)}" ${tcZona === 'R:' + r ? 'selected' : ''}>${r === 'Sin zona' ? 'Sin zona' : esc(r) + ' (toda)'}</option>${[...new Set(tcD.choferes.filter(c => tcRegionDe(c) === r && c.zona).map(c => c.zona))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map(z => `<option value="Z:${esc(z)}" ${tcZona === 'Z:' + z ? 'selected' : ''}>${esc(z)}</option>`).join('')}</optgroup>`).join('')}</select>
     <select onchange="tcGrupo=this.value;tcPintar()" aria-label="Tipo">${['todos', 'Choferes', 'Logísticas y mensajerías'].map(g => `<option value="${g}" ${tcGrupo === g ? 'selected' : ''}>${g === 'todos' ? 'Choferes y logísticas' : g}</option>`).join('')}</select>
     <select onchange="tcFiltro=this.value;tcPintar()">${[['todos', 'Cualquier estado'], ['planta', 'Con paquetes en planta'], ['calle', 'Con paquetes en camino'], ['tarde', 'No llegan antes de las 21'], ['alerta', 'Sin movimiento'], ['bajo', 'Efectividad < 85%']].map(x => `<option value="${x[0]}" ${tcFiltro === x[0] ? 'selected' : ''}>${x[1]}</option>`).join('')}</select></div>
+    ${ctrlTurnos}
     <div class="tc-caja tabla-scroll"><table class="tabla-admin tc-tabla"><tr><th>Chofer</th><th>Ruta</th><th>Le faltan</th><th>Visitas</th><th>No entr.</th><th>Efectiv.</th><th title="Con el ritmo de hoy">Termina</th><th>Últ. movimiento</th><th>Estado</th><th>Lo sigue</th></tr>${cuerpo}</table></div>
     <p class="tc-nota">"Último movimiento" es el último cambio que vio la torre (lee Lightdata cada 5 min). Todos los paquetes tienen que estar en camino: lo que sigue en planta es que no tocó iniciar ruta. "Termina" sale de su ritmo de hoy (visitas por hora desde que salió). La zona es donde el chofer tiene más envíos asignados hoy.</p>`;
 }
@@ -239,7 +281,7 @@ function tcFila(c) {
   const [e, cl] = tcEstado(c), ef = tcEfect(c), m = tcMinsSin(c), falta = tcFalta(c);
   const faltan = tcNeDe(c.id).filter(n => n.cumple !== 'si').length;
   const dir = c.dir && falta ? `<div class="tc-sub" title="Direcciones distintas que le quedan (se cuentan con su ruta cada 30-40 min, a las ${tcHora(c.dir.en)})">${c.dir.faltan} ${c.dir.faltan === 1 ? 'dirección' : 'direcciones'}</div>` : '';
-  return `<tr class="tc-fila" onclick='tcAbrir(${jsArg(c.id)})'><td><b>${esc(c.nombre)}</b><div class="tc-sub">${c.zona ? esc(c.zona) + ' · ' : ''}${c.asig} paquetes${c.tipo === 'logistica' ? ' · logística' : ''}</div></td>
+  return `<tr class="tc-fila" onclick='tcAbrir(${jsArg(c.id)})'><td><b>${esc(c.nombre)}</b>${c.deAyer ? ` <span class="tc-chip tc-ojo" title="Terminó el último día con estos paquetes en camino y hoy los sigue teniendo">${c.deAyer} de ayer</span>` : ''}<div class="tc-sub">${c.zona ? esc(c.zona) + ' · ' : ''}${c.asig} paquetes${c.tipo === 'logistica' ? ' · logística' : ''}${tcEsHoy() && tcTextoSalida(c) ? ' · ' + tcTextoSalida(c) : ''}</div></td>
     <td>${tcBarraRuta(c)}<div class="tc-sub">${c.ent} entregados · ${c.camino} en camino${c.planta ? ` · <b style="color:var(--danger)">${c.planta} en planta</b>` : ''}</div></td>
     <td><b class="tc-big">${falta}</b> <span class="tc-sub">paq.</span>${dir}</td>
     <td><b class="tc-big">${c.ent + c.ne}</b></td>
@@ -282,6 +324,8 @@ function tcAbrir(id, refrescar) {
     <div class="tc-estados">${tcDetalleEstados(c)}</div>
     <div class="tc-kv"><span>Termina (a este ritmo)</span><span>${(() => { const ll = tcLlegada(c); return ll ? `<b style="color:${ll.tarde ? 'var(--danger)' : 'var(--success)'}">${tcHora(ll.eta)}</b> · ${ll.ritmo} visitas por hora` : tcFalta(c) ? 'se calcula cuando lleva al menos 5 visitas' : 'no le queda nada'; })()}</span>
       ${c.dir ? `<span>Direcciones</span><span>le faltan ${c.dir.faltan} de ${c.dir.total} <span class="tc-sub">(contadas ${tcHora(c.dir.en)})</span></span>` : ''}
+      ${tcEsHoy() ? `<span>Salida</span><span>${tcTextoSalida(c) || 'todavía no salió'} <span class="tc-sub">· turno: ${esc(tcTurnoDe(c))}</span></span>` : ''}
+      ${c.deAyer ? `<span>De ayer</span><span style="color:var(--warning-text)">${c.deAyer} en camino sin cerrar desde el último día</span>` : ''}
       <span>Primer movimiento</span><span>${tcPrimerMov(c)}</span>
       <span>Último movimiento</span><span>${c.ultimo ? tcHora(c.ultimo) + ` (hace ${tcMinsSin(c)} min)` : 'sin cambios desde que arrancó la torre'}</span>
       <span>Inicio / fin en la app</span><span class="tc-sub">${esc(c.inicio.slice(0, 5) || '—')} / ${esc(c.fin.slice(0, 5) || '—')} (de referencia, no se usa)</span></div>
