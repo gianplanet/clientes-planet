@@ -1441,6 +1441,7 @@ body {
 .tc-etiqueta button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 11px; padding: 0 5px; }
 .tc-c-chofer { min-width: 170px; }
 .tc-c-ruta { min-width: 200px; }
+.tc-res-botones { display: flex; gap: 8px; flex-wrap: wrap; }
 .tc-caja { background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); padding: 4px 12px 12px; }
 .tc-tabla tr.tc-fila { cursor: pointer; }
 .tc-tabla tr.tc-fila:hover { background: var(--surface); }

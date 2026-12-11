@@ -11,7 +11,7 @@ let tcGrupo = 'todos';          // todos | Choferes | Logísticas y mensajerías
 let tcZona = 'todas';           // todas | R:<región> | Z:<zona>
 let tcFiltro = 'todos';         // todos | calle | alerta | bajo
 let tcTurno = 'todos';          // todos (sin los que no tienen reparto hoy) | Mañana | Mediodía | Tarde | Todavía no salió | Sin reparto hoy
-let tcAgrupar = 'zona';         // zona | turno
+let tcAgrupar = 'turno';        // turno | zona (Gian: la zona no va primero)
 let tcBuscar = '';              // buscador de chofer por nombre
 let tcVerFiltros = false;       // panel de filtros abierto
 let tcAleVista = 'abiertas';    // abiertas | curso | resueltas
@@ -606,19 +606,20 @@ function tcVistaResumen() {
   const stat = (v, t, color) => `<div class="stat-card"><div class="stat-number" style="${color ? 'color:' + color : ''}">${v}</div><div class="stat-label">${t}</div></div>`;
   return `<div class="tc-res-cab"><div><h4>${enCurso ? 'Así viene el día' : 'Cómo fue el día'} · ${esc(tcFechaLinda(tcD.fecha))}</h4>
       <div class="tc-sub">${r.salieron.length} choferes salieron${r.primer ? ' · primer movimiento ' + tcHora(r.primer) : ''}${r.ultimo ? ' · último ' + tcHora(r.ultimo) : ''}${enCurso ? ' · todavía hay reparto, los números siguen cambiando' : ''}</div></div>
-      <button class="btn-secondary" onclick="tcCopiarResumen()">📋 Copiar para WhatsApp</button></div>
+      <div class="tc-res-botones"><button class="btn-secondary" onclick="tcExcelResumen()">⬇ Excel por chofer</button>
+      <button class="btn-secondary" onclick="tcCopiarResumen()">📋 Copiar para WhatsApp</button></div></div>
     <div class="stats-row">${stat(r.ent, 'Entregados', 'var(--success)')}${stat(r.ne, 'No entregados', 'var(--danger)')}${stat(r.ef + '%', 'Efectividad', tcColorEf(r.ef))}
       ${stat(r.neIncompletos, 'NE sin foto u obs.', r.neIncompletos ? 'var(--danger)' : '')}${stat(r.conPaquetes.length, enCurso ? 'En la calle' : 'Quedaron con paquetes', r.conPaquetes.length && !enCurso ? 'var(--warning)' : '')}</div>
     ${enCurso ? '' : tcAvisoCierre()}
     ${!enCurso && r.conPaquetes.length ? `<div class="alert-banner alert-warning">Terminaron con paquetes en camino: ${r.conPaquetes.map(c => `<b>${esc(c.nombre)}</b> (${c.camino})`).join(', ')}</div>` : ''}
-    <div class="section-label">Por zona</div>
-    <div class="tc-caja tabla-scroll"><table class="tabla-admin"><tr><th>Zona</th><th>Choferes</th><th>Entregados</th><th>No entregados</th><th>Efectividad</th></tr>
-      ${r.zonas.map(z => `<tr><td><b>${esc(z.zona)}</b></td><td>${z.choferes}</td><td>${z.ent}</td><td>${z.ne}</td><td><b style="color:${tcColorEf(z.ef)}">${z.ef == null ? '—' : z.ef + '%'}</b></td></tr>`).join('')}</table></div>
     <div class="section-label">Por chofer <span class="tc-sub">(de mejor a peor efectividad)</span></div>
     <div class="tc-caja tabla-scroll"><table class="tabla-admin tc-tabla"><tr><th>Chofer</th><th>Zona</th><th>Entregados</th><th>No entr.</th><th>Efectividad</th><th>NE incompletos</th><th>Lo siguió</th></tr>
       ${r.choferes.map(({ c, ef, inc }) => `<tr class="tc-fila" onclick='tcAbrir(${jsArg(c.id)})'><td><b>${esc(c.nombre)}</b>${c.camino && !enCurso ? ` <span class="tc-chip tc-ojo">${c.camino} sin cerrar</span>` : ''}</td><td class="tc-sub">${esc(c.zona || '—')}</td>
         <td>${c.ent}</td><td>${c.ne}</td><td><b style="color:${tcColorEf(ef)}">${ef == null ? '—' : ef + '%'}</b></td><td>${inc ? `<span class="tc-chip tc-mal">${inc}</span>` : '—'}</td>
         <td>${tcAsig(c.id) ? tcQuien(tcAsig(c.id)) : '<span class="tc-sub">nadie</span>'}</td></tr>`).join('')}</table></div>
+    <div class="section-label">Por zona</div>
+    <div class="tc-caja tabla-scroll"><table class="tabla-admin"><tr><th>Zona</th><th>Choferes</th><th>Entregados</th><th>No entregados</th><th>Efectividad</th></tr>
+      ${r.zonas.map(z => `<tr><td><b>${esc(z.zona)}</b></td><td>${z.choferes}</td><td>${z.ent}</td><td>${z.ne}</td><td><b style="color:${tcColorEf(z.ef)}">${z.ef == null ? '—' : z.ef + '%'}</b></td></tr>`).join('')}</table></div>
     <div class="section-label">Alertas y equipo</div>
     <div class="stats-row">${stat(r.ale.length, 'Alertas atendidas')}${stat(r.resueltas.length, 'Resueltas')}${stat(r.prom == null ? '—' : r.prom + ' min', 'Tiempo promedio')}
       ${stat(r.resueltas.length ? Math.round((r.acciones['Falsa alarma'] || 0) / r.resueltas.length * 100) + '%' : '—', 'Falsas alarmas')}</div>
@@ -629,6 +630,34 @@ function tcVistaResumen() {
 
 // Cierre del día: al terminar, la torre vuelve a mirar los no entregados incompletos (el chofer a
 // veces sube la foto o la observación después). Cerrado = números finales, los que sirven para liquidar.
+// Excel del resumen: cómo le fue a cada chofer en el día (una fila por chofer, con totales al final)
+function tcExcelResumen() {
+  const r = tcResumenDatos();
+  const estadoDia = tcD.cierre === 'cerrado' ? 'Día cerrado: números finales.' : tcEsHoy() && !tcD.cerrado ? 'Día en curso: los números siguen cambiando.' : 'Día sin cerrar todavía: puede cambiar.';
+  const neDe = id => tcD.ne.filter(n => n.cid === id), k = (l, v) => l.filter(n => n.cumple === v).length;
+  const E = (v, e = 'celda') => ({ v, e });
+  const filas = r.choferes.map(({ c, ef }) => {
+    const nes = neDe(c.id);
+    return [E(c.nombre), E(c.zona || ''), E(tcEsHoy() || c.salidas ? tcTurnoDe(c) : ''), E(tcSalidas(c).map(s => (s.antes ? 'antes de ' : '') + tcHora(s.en)).join(' y ')),
+      E(c.asig), E(c.ent), E(c.ne), E(ef == null ? '—' : ef + '%'), E(k(nes, 'si')), E(k(nes, 'no')), E(k(nes, 'revisar')),
+      E(tcD.neEntregados.filter(n => n.cid === c.id).length), E(tcD.neAnteriores.filter(n => n.cid === c.id).length),
+      E(tcFalta(c)), E(tcPrimerMov(c) === '—' ? '' : tcPrimerMov(c)), E(c.ultimo ? tcHora(c.ultimo) : ''), E(tcAsig(c.id) ? tcNombreDe(tcAsig(c.id)) : '')];
+  });
+  const T = i => filas.reduce((t, f) => t + (Number(f[i].v) || 0), 0);
+  const tEnt = T(5), tNe = T(6);
+  const hoja = [
+    [E(`Resumen por chofer · ${tcFechaLinda(tcD.fecha)}`, 'titulo')],
+    [E(`${r.salieron.length} choferes salieron · ${tEnt} entregados · ${tNe} no entregados · efectividad ${tEnt + tNe ? Math.round(tEnt / (tEnt + tNe) * 100) : 0}%. ${estadoDia}`, 'sub')],
+    [],
+    ['Chofer', 'Zona', 'Turno', 'Salidas', 'Asignados', 'Entregados', 'No entregados', 'Efectividad', 'NE con foto y obs.', 'NE incompletos', 'NE para revisar',
+      'NE entregados después', 'Reasignados de otro día', 'Le quedaron', 'Primer movimiento', 'Último movimiento', 'Lo siguió'].map(t => E(t, 'encabezado')),
+    ...filas,
+    [E('Total', 'total'), E('', 'total'), E('', 'total'), E('', 'total'), ...[4, 5, 6].map(i => E(T(i), 'total')), E(tEnt + tNe ? Math.round(tEnt / (tEnt + tNe) * 100) + '%' : '—', 'total'),
+      ...[8, 9, 10, 11, 12, 13].map(i => E(T(i), 'total')), E('', 'total'), E('', 'total'), E('', 'total')],
+  ];
+  descargarArchivo(crearXlsx({ nombre: 'Resumen por chofer', pie: `Torre de control · Resumen ${tcD.fecha}`, anchos: [28, 10, 12, 18, 10, 10, 12, 11, 12, 12, 12, 13, 13, 11, 11, 11, 16],
+    filas: hoja, combinar: ['A1:Q1', 'A2:Q2'], horizontal: true }), `Resumen por chofer ${tcD.fecha}.xlsx`);
+}
 function tcAvisoCierre() {
   const revisados = tcD.ne.filter(x => x.revisado), faltan = tcD.ne.filter(x => x.cumple !== 'si' && !x.revisado).length;
   const completaron = revisados.filter(x => x.cumple === 'si').length;
