@@ -110,10 +110,15 @@ function tcTurnoDe(c) {
   return 'Todavía no salió';
 }
 // Visitas hechas en la salida en curso (null si esa salida no tiene el dato: se usa el día entero)
+// Visitas = entregas desde que salió + no entregados de hoy que marcó desde que salió. No se usa el total de
+// no entregados de Lightdata: ahí entran y salen los reasignados de otros días y descuadran la cuenta.
 function tcHechasSalida(c) {
   const s = tcUltimaSalida(c);
   if (!s || s.base == null) return null;
-  return Math.max(0, c.ent + (c.neLightdata ?? c.ne) - s.base);
+  const ent = s.baseEnt != null ? c.ent - s.baseEnt
+    : tcD.eventos.filter(e => e.cid === c.id && e.tipo === 'ent' && e.cuando >= s.en).reduce((t, e) => t + (parseInt(String(e.texto).replace(/\D+/g, ''), 10) || 0), 0);
+  const ne = tcD.ne.filter(n => n.cid === c.id && (n.detectado || 0) >= s.en).length;
+  return Math.max(0, ent + ne);
 }
 // Con turno fijo al mediodía o a la tarde: si volvió de una salida anterior a su turno, todavía le falta salir
 function tcFaltaSuTurno(c) {

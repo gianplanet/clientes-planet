@@ -310,7 +310,7 @@ export async function leerTorre(db, fuente, ahora = Date.now(), { fichas = true 
       // Ya estaba en camino con paquetes de hoy cuando la torre lo vio por primera vez
       if (c.camino - (c.deAyer || 0) > 0) {
         // base: entregados + no entregados que ya tenía al salir (para medir el ritmo de esta salida)
-        c.salidas.push({ en: a ? a.primer || antes.desde || ahora : ahora, base: c.ent + c.ne, ...(primeraLectura || (a && !a.primer) ? { antes: 1 } : {}) });
+        c.salidas.push({ en: a ? a.primer || antes.desde || ahora : ahora, base: c.ent + c.ne, baseEnt: c.ent, ...(primeraLectura || (a && !a.primer) ? { antes: 1 } : {}) });
       }
     }
     if (!c.deAyer) delete c.deAyer;
@@ -326,7 +326,8 @@ export async function leerTorre(db, fuente, ahora = Date.now(), { fichas = true 
       if (a.planta != null && salieron > 0) eventos.push([cid, nombre, 'ini', `puso ${salieron} ${salieron === 1 ? 'paquete' : 'paquetes'} en camino`]);
       const hoyAntes = (a.camino || 0) - (a.deAyer || 0), hoyAhora = c.camino - (c.deAyer || 0);
       if (hoyAntes <= 0 && hoyAhora > 0) {
-        c.salidas = [...c.salidas, { en: ahora, base: (a.ent || 0) + (a.ne || 0) }].slice(-5);
+        // baseEnt: entregados que ya tenía al salir (las visitas de la salida se cuentan con eso y con los no entregados de hoy)
+        c.salidas = [...c.salidas, { en: ahora, base: (a.ent || 0) + (a.ne || 0), baseEnt: a.ent || 0 }].slice(-5);
         if (!(a.planta != null && salieron > 0)) eventos.push([cid, nombre, 'ini', `salió a repartir (${c.camino} en camino)`]);
       }
       // Primera entrega (o no entregado) de la salida: desde ahí se mide su ritmo (no cuenta el viaje a la zona)
