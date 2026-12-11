@@ -234,14 +234,26 @@ function tcAlertas() {
     if (ll && ll.tarde) L.push({ id: 'tarde' + c.id, cid: c.id, nivel: '', orden: 3,
       titulo: `A este ritmo termina a las ${tcHora(ll.eta)}: ${c.nombre}`,
       detalle: `Le faltan ${tcFalta(c)} paquetes${c.dir ? ` (${c.dir.faltan} direcciones)` : ''} y viene haciendo ${ll.ritmo} visitas por hora. No llega antes de las ${TC_LIMITE_HORA}.` });
-    if (e.startsWith('Terminó') && tcEsHoy() && !tcD.reportes[c.id] && tcMinsSin(c) >= 10) L.push({ id: 'fin' + c.id, cid: c.id, nivel: 'info', fin: true, orden: 5,
-      titulo: `Terminó: ${c.nombre}`, detalle: `No le quedan paquetes en camino. Entregó ${c.ent} de ${c.asig}${c.ne ? `, ${c.ne} no entregados` : ''}. Revisá y mandale el reporte de fin de ruta.` });
+    const rep = tcD.reportes[c.id], repListo = rep && (rep.estado === 'enviado' || rep.estado === 'cancelado');
+    if (e.startsWith('Terminó') && tcEsHoy() && !repListo && c.tipo !== 'logistica' && tcMinsSin(c) >= 10) L.push({ id: 'fin' + c.id, cid: c.id, nivel: 'info', fin: true, orden: 5,
+      titulo: `Terminó: ${c.nombre}`, detalle: `No le quedan paquetes en camino. Entregó ${c.ent} de ${c.asig}${c.ne ? `, ${c.ne} no entregados` : ''}. ` +
+        (rep && rep.estado === 'pendiente' ? 'El reporte de fin de ruta está saliendo por WhatsApp.' : rep && rep.estado === 'error' ? `El reporte no salió: ${rep.detalle}.`
+          : `El reporte de fin de ruta se le manda solo a las ${tcHora(tcRefMov(c) + TC_ESPERA_REPORTE)} si no vuelve a salir.`) });
   });
   tcD.novedades.forEach(n => L.push({ id: 'nov' + n.id, cid: n.cid, nivel: 'alta', orden: 1,
     titulo: `Novedad: ${n.chofer} — ${n.tipo}`, detalle: `${n.detalle ? n.detalle + ' · ' : ''}${n.en_camino} paquetes en camino · cargó ${tcNombreDe(n.cargo)} a las ${tcHora(n.cargado_en)}${n.aviso_estado === 'enviado' ? ' · ✓ avisado a reprogramadores' : n.aviso_estado === 'pendiente' ? ' · ⏳ aviso saliendo' : ''}` }));
-  tcD.ne.filter(n => porId[n.cid] && (n.nuevo || n.cumple !== 'si')).forEach(n => L.push({ id: 'ne' + n.did, cid: n.cid, nivel: n.cumple === 'no' ? 'alta' : '', ne: n, orden: 4,
-    titulo: `${n.estado}${n.cumple === 'no' ? ' (' + n.motivo + ')' : n.cumple === 'revisar' ? ' para revisar' : ''}: ${n.chofer}`,
-    detalle: `#${n.did} · ${tcDireccion(n.direccion, n.localidad)} · ${n.hora} · ${n.obs.length ? '“' + n.obs.join(' / ') + '”' : 'sin observación'}` }));
+  // No entregados: una sola alerta por chofer con los que les falta foto u observación (o hay que revisar).
+  // Los completos no avisan. Vuelve a avisar solo si aparece uno nuevo incompleto.
+  const incompletos = {};
+  tcD.ne.filter(n => porId[n.cid] && n.cumple !== 'si').forEach(n => (incompletos[n.cid] = incompletos[n.cid] || []).push(n));
+  Object.entries(incompletos).forEach(([cid, l]) => {
+    const faltan = l.filter(n => n.cumple === 'no'), revisar = l.length - faltan.length;
+    const ult = Math.max(...l.map(n => n.detectado || 0));
+    const partes = [faltan.length ? `${faltan.length} sin foto u observación` : '', revisar ? `${revisar} para revisar` : ''].filter(Boolean).join(' y ');
+    L.push({ id: 'nei' + cid + '-' + ult, cid, nivel: faltan.length ? 'alta' : '', orden: 4, verNe: true,
+      titulo: `${l.length === 1 ? '1 no entregado' : l.length + ' no entregados'} ${partes}: ${porId[cid].nombre}`,
+      detalle: l.slice(0, 3).map(n => `#${n.did} ${tcDireccion(n.direccion, n.localidad)} (${n.cumple === 'no' ? n.motivo : 'para revisar'})`).join(' · ') + (l.length > 3 ? ` · y ${l.length - 3} más` : '') });
+  });
   // Primero paquetes en planta, después novedades, parados, los que no llegan, no entregados y los que terminaron
   return L.map((a, i) => ({ ...a, i, est: tcD.alertas[a.id] || null })).sort((a, b) => (a.orden ?? 9) - (b.orden ?? 9) || a.i - b.i);
 }
@@ -507,7 +519,9 @@ function tcTarjetaAle(a) {
     estado = `<div class="tc-viendo">👀 ${tcQuien(e.tomada_por)} la está viendo desde las ${tcHora(e.tomada_en)}</div>`;
     botones = `<button class="tc-mini p" onclick='tcAbrirResolver(${k})'>Resolver</button>${e.tomada_por === tcYo() ? `<button class="tc-mini" onclick='tcAlerta(${k}, "soltar")'>Soltar</button>` : ''}`;
   } else botones = `<button class="tc-mini" onclick='tcAlerta(${k}, "tomar")'>👀 Lo estoy viendo</button><button class="tc-mini p" onclick='tcAbrirResolver(${k})'>Resolver</button>`;
-  if (a.fin && !e.resuelta_por) botones = `<button class="tc-mini p" onclick='tcVerReporte(${jsArg(a.cid)})'>📤 Ver reporte</button>` + botones.replace(' p"', '"');
+  if (a.fin && !e.resuelta_por) botones = `<button class="tc-mini p" onclick='tcVerReporte(${jsArg(a.cid)})'>📤 Ver reporte</button>` +
+    (!tcD.reportes[a.cid] ? `<button class="tc-mini" onclick='tcNoMandar(${jsArg(a.cid)})' title="No se le manda el reporte automático">No mandarlo</button>` : '') + botones.replace(' p"', '"');
+  if (a.verNe && !e.resuelta_por) botones = `<button class="tc-mini" onclick='tcAbrir(${jsArg(a.cid)})'>Ver sus no entregados</button>` + botones;
   const fotos = a.ne ? a.ne.fotos.filter(f => /^https:\/\/files\.lightdata\.app\//.test(f)) : [];
   const form = tcResolviendo === a.id ? `<div class="tc-resolver"><div class="tc-sub" style="margin-bottom:6px">¿Qué se hizo?</div>
       <div class="client-filter" style="margin-bottom:8px">${tcD.acciones.map(x => `<button class="client-chip" style="font-size:12px;padding:4px 10px" onclick='tcElegir(this, ${jsArg(x)})'>${esc(x)}</button>`).join('')}</div>
@@ -699,12 +713,14 @@ function tcChipReporte(id) {
   if (!r) return '';
   if (r.estado === 'enviado') return ` <span class="tc-chip tc-ok" title="Reporte enviado a las ${tcHora(r.enviado_en)}">📤</span>`;
   if (r.estado === 'error') return ` <span class="tc-chip tc-mal" title="${esc(r.detalle)}">📤 ✕</span>`;
+  if (r.estado === 'cancelado') return '';
   return ' <span class="tc-chip tc-info" title="Esperando que salga">📤 …</span>';
 }
 function tcTextoReporte(id) {
   const r = tcD.reportes[id];
   if (!r) return '<span class="tc-sub">Todavía no se le mandó.</span>';
-  const quien = `pedido por ${tcQuien(r.pedido_por)} a las ${tcHora(r.pedido_en)}`;
+  const quien = r.pedido_por === 'automático' ? `automático, a las ${tcHora(r.pedido_en)}` : `pedido por ${tcQuien(r.pedido_por)} a las ${tcHora(r.pedido_en)}`;
+  if (r.estado === 'cancelado') return `<span class="tc-sub">No se le manda: lo canceló ${tcQuien(r.pedido_por)} a las ${tcHora(r.pedido_en)}.</span>`;
   if (r.estado === 'enviado') return `<span>✓ Enviado a las ${tcHora(r.enviado_en)} · <span class="tc-sub">${quien}</span></span>`;
   if (r.estado === 'error') return `<span style="color:var(--danger)">No salió: ${esc(r.detalle)}</span> <span class="tc-sub">${quien}</span>`;
   return `<span>⏳ Esperando que lo mande la PC de Planet · <span class="tc-sub">${quien}</span></span>`;
@@ -730,7 +746,7 @@ async function tcVerReporte(id) {
   const rep = tcD.reportes[id], wa = r.whatsapp;
   const noRecibe = wa && Number(wa.enviar) === 0;
   const aviso = r.datos.camino ? `<div class="tc-modal-aviso">⚠️ Todavía tiene ${r.datos.camino} paquetes en camino. ¿Seguro que terminó?</div>` : '';
-  $('tc-modal-pie').innerHTML = aviso + `<div class="tc-wap" id="tc-wap">${tcLineaWhatsapp(id, wa)}</div>` + (rep && rep.estado !== 'error'
+  $('tc-modal-pie').innerHTML = aviso + `<div class="tc-wap" id="tc-wap">${tcLineaWhatsapp(id, wa)}</div>` + (rep && rep.estado !== 'error' && rep.estado !== 'cancelado'
     ? `<div>${tcTextoReporte(id)}</div>${rep.estado === 'pendiente' ? `<button class="tc-mini" onclick='tcCancelarReporte(${jsArg(id)})'>Cancelar el envío</button>` : ''}`
     : `<span class="tc-sub">${rep ? tcTextoReporte(id) : 'Le llega al chofer por el WhatsApp de Planet, tal cual se ve acá.'}</span>
        <button class="btn-send" onclick='tcPedirReporte(${jsArg(id)}, this)'${noRecibe ? ' disabled' : ''}>Enviar al chofer</button>`);
@@ -768,6 +784,14 @@ async function tcPedirReporte(id, btn) {
   if (!r.ok) { btn.disabled = false; return toast(r.error || 'No se pudo'); }
   toast('✓ Reporte en camino', { desc: 'La PC de Planet lo manda por WhatsApp en unos minutos.' });
   tcCerrarReporte();
+  tcCargar();
+}
+// Reporte de fin de ruta automático: sale solo 40 min después de terminar (lo pone en la cola el servidor)
+const TC_ESPERA_REPORTE = 40 * 60000;
+async function tcNoMandar(id) {
+  const r = await api({ action: 'torre_reporte', cid: id, que: 'cancelar' });
+  if (!r.ok) return toast(r.error || 'No se pudo');
+  toast('No se le manda el reporte', { desc: 'Si querés, después lo podés mandar a mano desde “Ver reporte”.' });
   tcCargar();
 }
 async function tcCancelarReporte(id) {

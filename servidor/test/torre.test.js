@@ -532,6 +532,31 @@ describe('torre: reporte de fin de ruta', () => {
     expect(await lu({ action: 'torre_reporte', cid: '1', que: 'pedir' })).toMatchObject({ ok: false, error: 'El reporte de hoy ya se mandó' });
   });
 
+  it('el reporte se manda solo 40 minutos después de terminar, salvo que le falte su turno o lo cancelen', async () => {
+    const { reportesAutomaticos } = await import('../src/torre_reporte.js');
+    const ahora = Date.now(), M = 60000, fecha = jornada(ahora);
+    const hAR = new Date(ahora - 3 * 3600000).getUTCHours();
+    if (hAR >= 3 && hAR < 8) return;   // de 3 a 8 la torre no hace nada (la prueba usa la hora real)
+    const base = { tipo: 'chofer', asig: 40, ent: 38, ne: 2, camino: 0, planta: 0, primer: ahora - 300 * M };
+    const choferes = {
+      1: { ...base, nombre: 'Lucas Roa', ultimo: ahora - 45 * M, salidas: [{ en: ahora - 300 * M }] },        // terminó hace 45 min → sale
+      2: { ...base, nombre: 'Ana Gil', ultimo: ahora - 20 * M, salidas: [{ en: ahora - 300 * M }] },          // hace 20 min → espera
+      3: { ...base, nombre: 'Juan Paz', ultimo: ahora - 60 * M, salidas: [{ en: ahora - 300 * M }], camino: 5 },   // sigue en la calle
+      4: { ...base, nombre: 'Leo Sur', ultimo: ahora - 60 * M, salidas: [{ en: ahora - 300 * M }] },          // lo cancelaron
+      5: { ...base, nombre: 'Mensajeria JM', tipo: 'logistica', ultimo: ahora - 60 * M, salidas: [{ en: ahora - 300 * M }] },
+    };
+    await db.prepare('INSERT INTO torre_dia (fecha, choferes, ultima, intento) VALUES (?, ?, ?, ?)').bind(fecha, JSON.stringify(choferes), ahora, ahora).run();
+    const lu = await entrarConTorre();
+    expect((await lu({ action: 'torre_reporte', cid: '4', que: 'cancelar' })).ok).toBe(true);
+    expect(await reportesAutomaticos(db, ahora)).toEqual({ encolados: 1 });
+    const { results } = await db.prepare('SELECT cid, estado, pedido_por FROM torre_reportes ORDER BY cid').all();
+    expect(results).toEqual([{ cid: '1', estado: 'pendiente', pedido_por: 'automático' }, { cid: '4', estado: 'cancelado', pedido_por: 'zoe.planet' }]);
+    // No se repite mientras está en la cola
+    expect(await reportesAutomaticos(db, ahora + 5 * M)).toEqual({ encolados: 0 });
+    // Cancelado a mano, todavía se puede pedir a mano
+    expect((await lu({ action: 'torre_reporte', cid: '4', que: 'pedir' })).ok).toBe(true);
+  });
+
   it('un cliente no puede ver ni pedir reportes', async () => {
     const { nume } = await escenario();
     expect(await nume({ action: 'torre_reporte', cid: '1', que: 'ver' })).toMatchObject({ ok: false });

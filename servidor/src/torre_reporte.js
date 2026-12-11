@@ -121,8 +121,14 @@ export async function reporteTorre(db, env, me, p) {
   const que = String(p.que || 'ver');
   const actual = await db.prepare('SELECT estado, pedido_por FROM torre_reportes WHERE fecha = ? AND cid = ?').bind(fecha, cid).first();
   if (que === 'cancelar') {
-    if (!actual || actual.estado !== 'pendiente') return err('No hay un reporte esperando para cancelar');
-    await db.prepare("DELETE FROM torre_reportes WHERE fecha = ? AND cid = ? AND estado = 'pendiente'").bind(fecha, cid).run();
+    // "No mandarlo": queda anotado como cancelado, así el envío automático no lo vuelve a poner en la cola
+    if (actual && actual.estado === 'enviado') return err('El reporte de hoy ya se mandó');
+    if (actual && actual.estado === 'cancelado') return ok();
+    const datos = actual ? null : await armarDatos(db, fecha, cid);
+    if (!actual && !datos) return err('Ese chofer no está en la torre hoy');
+    await db.prepare(`INSERT INTO torre_reportes (fecha, cid, clave, chofer, datos, estado, pedido_por, pedido_en) VALUES (?, ?, ?, ?, '{}', 'cancelado', ?, ?)
+                      ON CONFLICT(fecha, cid) DO UPDATE SET estado = 'cancelado', pedido_por = excluded.pedido_por, pedido_en = excluded.pedido_en, detalle = ''`)
+      .bind(fecha, cid, crypto.randomUUID().replace(/-/g, ''), datos ? datos.nombre : '', String(me.usuario).toLowerCase(), Date.now()).run();
     return ok();
   }
   const datos = await armarDatos(db, fecha, cid);
@@ -132,14 +138,59 @@ export async function reporteTorre(db, env, me, p) {
     return ok({ html: htmlReporte(datos, logoDe(env)), datos, estado: actual ? actual.estado : '', whatsapp: whatsapp || null });
   }
   if (que !== 'pedir') return err('Acción no reconocida');
-  if (actual && actual.estado !== 'error') return err(actual.estado === 'enviado' ? 'El reporte de hoy ya se mandó' : 'Ya está pedido, esperando que salga');
+  if (actual && actual.estado !== 'error' && actual.estado !== 'cancelado') return err(actual.estado === 'enviado' ? 'El reporte de hoy ya se mandó' : 'Ya está pedido, esperando que salga');
   if (!datos.ent && !datos.ne) return err('Todavía no repartió nada hoy');
+  return ok({ clave: await encolar(db, fecha, cid, datos, String(me.usuario).toLowerCase()) });
+}
+
+async function encolar(db, fecha, cid, datos, quien) {
   const clave = crypto.randomUUID().replace(/-/g, '');
   await db.prepare(`INSERT INTO torre_reportes (fecha, cid, clave, chofer, datos, estado, pedido_por, pedido_en) VALUES (?, ?, ?, ?, ?, 'pendiente', ?, ?)
                     ON CONFLICT(fecha, cid) DO UPDATE SET clave = excluded.clave, datos = excluded.datos, estado = 'pendiente', pedido_por = excluded.pedido_por,
                     pedido_en = excluded.pedido_en, enviado_en = 0, detalle = ''`)
-    .bind(fecha, cid, clave, datos.nombre, JSON.stringify(datos), String(me.usuario).toLowerCase(), Date.now()).run();
-  return ok({ clave });
+    .bind(fecha, cid, clave, datos.nombre, JSON.stringify(datos), quien, Date.now()).run();
+  return clave;
+}
+
+// ── Envío automático ──
+// Cuando un chofer termina (no le queda nada en camino ni en planta) y pasan ESPERA minutos sin que vuelva a
+// salir, el reporte va solo a la cola. Si tiene turno fijo al mediodía o a la tarde, espera a que haya hecho su
+// turno (o a que ya no tenga sentido esperarlo). Si alguien tocó "No mandarlo", no se manda. Si después vuelve a
+// salir y termina de nuevo, se manda otro con el día completo. Las logísticas no reciben reporte.
+export const ESPERA_REPORTE_MS = 40 * 60000;
+const INICIO_TURNO = { Mediodía: 11, Tarde: 14 };
+const horaDe = (ms) => { const d = new Date(ms - 3 * 3600000); return d.getUTCHours() + d.getUTCMinutes() / 60; };
+const MAX_AUTO = 10;   // por corrida
+export async function reportesAutomaticos(db, ahora = Date.now()) {
+  const h = horaDe(ahora);
+  if (h >= 3 && h < 8) return { encolados: 0 };
+  const fecha = jornada(ahora);
+  const [dia, reps, turnos] = await db.batch([
+    db.prepare('SELECT choferes FROM torre_dia WHERE fecha = ?').bind(fecha),
+    db.prepare('SELECT cid, estado, enviado_en FROM torre_reportes WHERE fecha = ?').bind(fecha),
+    db.prepare('SELECT cid, turno FROM torre_turnos'),
+  ]);
+  const choferes = json(dia.results[0] && dia.results[0].choferes, {});
+  const rep = Object.fromEntries(reps.results.map((r) => [r.cid, r]));
+  const fijo = Object.fromEntries(turnos.results.map((t) => [t.cid, t.turno]));
+  let encolados = 0;
+  for (const [cid, c] of Object.entries(choferes)) {
+    if (encolados >= MAX_AUTO) break;
+    const sal = c.salidas || [];
+    if (c.tipo === 'logistica' || !sal.length || c.camino > 0 || c.planta > 0 || !(c.ent + c.ne > 0)) continue;
+    const ult = sal[sal.length - 1];
+    if (ahora - (c.ultimo || ult.en) < ESPERA_REPORTE_MS) continue;
+    const ini = INICIO_TURNO[fijo[cid]];
+    if (ini && h < ini + 3 && !sal.some((s) => !s.antes && horaDe(s.en) >= ini - 1)) continue;   // todavía le falta su turno
+    const r = rep[cid];
+    if (r && (r.estado === 'pendiente' || r.estado === 'cancelado' || r.estado === 'error')) continue;
+    if (r && r.estado === 'enviado' && ult.en <= r.enviado_en) continue;   // ya se le mandó después de su última salida
+    const datos = await armarDatos(db, fecha, cid);
+    if (!datos || (!datos.ent && !datos.ne)) continue;
+    await encolar(db, fecha, cid, datos, 'automático');
+    encolados++;
+  }
+  return { encolados };
 }
 
 // Para la PC que manda: la cola y la marca de enviado o error

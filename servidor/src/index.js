@@ -18,7 +18,7 @@ import { CORS, responderJson, leerParametros, err } from './http.js';
 import { ejecutar } from './acciones.js';
 import { servirImagen } from './imagenes.js';
 import { leerTorre, cierreTorre, fuenteLightdata, MAX_FICHAS } from './torre.js';
-import { servirReporte } from './torre_reporte.js';
+import { servirReporte, reportesAutomaticos } from './torre_reporte.js';
 
 export default {
   async fetch(request, env, ejecucion) {
@@ -49,6 +49,7 @@ export default {
     ejecucion.waitUntil((async () => {
       const r = await leerTorre(env.DB, fuente);
       await cierreTorre(env.DB, fuente, Date.now(), MAX_FICHAS - ((r && r.fichas) || 0));
+      await reportesAutomaticos(env.DB, Date.now());   // reportes de fin de ruta: solos, 40 min después de terminar
     })().catch((e) => console.error('Torre de control', e)));
   },
 };
