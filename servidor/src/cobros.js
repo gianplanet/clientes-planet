@@ -158,10 +158,13 @@ export async function traerCobros(db, env, p) {
     const dia = d && diaDeFechaAR(d.entregado);
     if (!dia) return;
     ops.push(db.prepare(
-      `INSERT OR IGNORE INTO cobros (did, cliente, tracking, destinatario, direccion, chofer, monto, entregado, dia, traido_en, zona)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT OR IGNORE INTO cobros (did, cliente, tracking, destinatario, direccion, chofer, monto, entregado, dia, traido_en, zona,
+                                     forma, marcado_por, marcado_en)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(f.did, f.cliente, f.tracking, texto(d.destinatario, 150), texto(d.direccion, 300), f.chofer,
-           d.monto, texto(d.entregado, 20), dia, ahora, f.zona || ''));
+           d.monto, texto(d.entregado, 20), dia, ahora, f.zona || '',
+           // Sin plata que cobrar: queda pagada sola (el envío igual se le cobra al cliente en la rendición)
+           d.monto > 0 ? '' : 'efectivo', d.monto > 0 ? '' : 'sistema', d.monto > 0 ? 0 : ahora));
   });
   if (ops.length) await db.batch(ops);
   if (kv) {

@@ -126,7 +126,10 @@ async function cobListar(primera) {
     $('cob-contenido').innerHTML = `<div class="empty-state"><p>${esc(res.error || 'No se pudieron cargar los cobros')}</p></div>`;
     return;
   }
-  cobDatos = res.cobros || [];
+  // Las entregas de $0 quedan pagadas solas (en efectivo) y no se muestran
+  const conPlata = l => (l || []).filter(c => c.monto > 0);
+  res.cobros = conPlata(res.cobros); res.pendientes = conPlata(res.pendientes); res.cobradosDespues = conPlata(res.cobradosDespues);
+  cobDatos = res.cobros;
   if (cobQuedanAca.clave !== pedido) cobQuedanAca = { clave: pedido, dids: new Set() };
   const quedan = (res.cobradosDespues || []).filter(c => cobQuedanAca.dids.has(c.did));
   // Si se pagó hoy y las fechas son de antes, el servidor ya no lo manda en ninguna
