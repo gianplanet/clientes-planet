@@ -38,3 +38,4 @@ body { background: var(--sup); color: var(--indigo); font-family: Rubik, system-
 
 .error { position: fixed; inset: auto 2vw 2vh auto; background: var(--tinta); color: #fff; padding: 1vh 1.2vw; border-radius: 1vw; font-size: 1vw; }
 .pantalla { display: grid; place-items: center; height: 80vh; text-align: center; font-size: 1.6vw; font-weight: 300; }
+.cab .logo { height: 4.2vw; width: auto; }
