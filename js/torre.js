@@ -82,7 +82,8 @@ const tcRefMov = c => c.ultimo || (c.salidas && c.salidas[0] && c.salidas[0].en)
 function tcMinsSin(c) { const ref = tcRefMov(c); return ref ? Math.max(0, Math.round((tcD.ahora - ref) / 60000)) : 0; }
 // Salidas del día: cuando puso en camino paquetes de hoy, o entregó algo. Lo que arrastra en camino de
 // ayer (deAyer) no cuenta como salida. Para datos de antes de que existieran las salidas, se estima.
-const tcHoyEnCamino = c => c.camino - (c.deAyer || 0);
+// Lo que le pasaron en camino desde otro chofer (caminoTraido) tampoco es una salida suya
+const tcHoyEnCamino = c => c.camino - (c.deAyer || 0) - (c.caminoTraido || 0);
 function tcSalidas(c) {
   if (c.salidas && c.salidas.length) return c.salidas;
   if (tcHoyEnCamino(c) > 0) return [{ en: c.primer || tcD.desde, antes: c.primer ? 0 : 1 }];
@@ -396,7 +397,7 @@ function tcFila(c) {
   const mov = c.camino && tcSalio(c) ? (c.ultimo ? `hace ${m} min` : `sin cambios desde ${tcHora(tcRefMov(c))}`) : '';
   const sigue = tcAsig(c.id);
   return `<tr class="tc-fila" onclick='tcAbrir(${jsArg(c.id)})'>
-    <td class="tc-c-chofer"><b>${esc(c.nombre)}</b>${c.deAyer ? ` <span class="tc-chip tc-ojo" title="Terminó el último día con estos paquetes en camino y hoy los sigue teniendo">${c.deAyer} de ayer</span>` : ''}<div class="tc-sub">${sub || c.asig + ' paquetes'}</div></td>
+    <td class="tc-c-chofer"><b>${esc(c.nombre)}</b>${c.deAyer ? ` <span class="tc-chip tc-ojo" title="Terminó el último día con estos paquetes en camino y hoy los sigue teniendo">${c.deAyer} de ayer</span>` : ''}${c.raro ? ` <span class="tc-chip tc-ojo" title="${esc(c.raro.motivo)}: se espera la próxima lectura para confirmarlo">⚠ dato raro</span>` : ''}<div class="tc-sub">${sub || c.asig + ' paquetes'}</div></td>
     <td class="tc-c-ruta">${tcBarraRuta(c)}<div class="tc-sub" title="${c.ent} entregados · ${c.camino} en camino${c.dir && falta ? ` · direcciones contadas a las ${tcHora(c.dir.en)}` : ''}">${resto}${c.planta ? ` · <b style="color:var(--danger)">${c.planta} en planta</b>` : ''}</div></td>
     <td><span class="tc-ne-num">${c.ne}</span>${faltan ? ` <span class="tc-chip tc-ojo" title="sin foto u observación, o para revisar">⚠ ${faltan}</span>` : ''}<div class="tc-sub">efect. <b style="color:${tcColorEf(ef)}">${ef == null ? '—' : ef + '%'}</b></div></td>
     <td>${tcCeldaLlegada(c)}</td>
@@ -431,6 +432,7 @@ function tcAbrir(id, refrescar) {
       <div class="stat-card"><div class="stat-number" style="color:var(--danger)">${c.ne}</div><div class="stat-label">No entr.</div></div>
       <div class="stat-card"><div class="stat-number" style="color:${tcColorEf(ef)}">${ef == null ? '—' : ef + '%'}</div><div class="stat-label">Efectividad</div></div></div>
     <span class="tc-chip ${cl}">${e}</span>
+    ${c.raro ? `<div class="alert-banner alert-warning" style="margin:10px 0 0">⚠ ${esc(c.raro.motivo)} a las ${tcHora(c.raro.en)}. Parece un error de Lightdata: quedan los números de antes hasta confirmarlo en la próxima lectura.</div>` : ''}
     <div class="section-label">Estados de sus ${c.asig} paquetes</div>
     <div class="tc-estados">${tcDetalleEstados(c)}</div>
     <div class="tc-kv"><span>Termina (a este ritmo)</span><span>${(() => { const ll = tcLlegada(c); return ll ? `<b style="color:${ll.tarde ? 'var(--danger)' : 'var(--success)'}">${tcHora(ll.eta)}</b> · ${ll.ritmo} visitas por hora` : tcFalta(c) ? 'se calcula cuando lleva al menos 5 visitas' : 'no le queda nada'; })()}</span>
@@ -438,6 +440,7 @@ function tcAbrir(id, refrescar) {
       ${tcEsHoy() ? `<span>Salida</span><span>${tcTextoSalida(c) || 'todavía no salió'} <span class="tc-sub">· turno: ${esc(tcTurnoDe(c))}</span></span>` : ''}
       <span>Turno fijo</span><span><select class="tc-pasar" onchange='tcCambiarTurno(${jsArg(id)}, this.value)' aria-label="Turno fijo">${[['', 'Según la hora en que sale'], ['Mañana', 'Mañana'], ['Mediodía', 'Mediodía'], ['Tarde', 'Tarde']].map(([v, t]) => `<option value="${v}" ${tcTurnoFijo(c) === v ? 'selected' : ''}>${t}</option>`).join('')}</select></span>
       ${c.deAyer ? `<span>De ayer</span><span style="color:var(--warning-text)">${c.deAyer} en camino sin cerrar desde el último día</span>` : ''}
+      ${c.neTraido || c.caminoTraido ? `<span>Le pasaron</span><span>${[c.neTraido ? `${c.neTraido} no ${c.neTraido === 1 ? 'entregado' : 'entregados'} de otro día` : '', c.caminoTraido ? `${c.caminoTraido} en camino de otro chofer` : ''].filter(Boolean).join(' y ')} <span class="tc-sub">(no cuentan como suyos)</span></span>` : ''}
       <span>Primer movimiento</span><span>${tcPrimerMov(c)}</span>
       <span>Último movimiento</span><span>${c.ultimo ? tcHora(c.ultimo) + ` (hace ${tcMinsSin(c)} min)` : 'sin cambios desde que arrancó la torre'}</span></div>
     ${tcNovDe(id).map(n => `<div class="alert-banner alert-danger" style="margin:12px 0 0"><strong>${esc(n.tipo)}</strong>${n.detalle ? ' — ' + esc(n.detalle) : ''} <span class="tc-sub">(${tcHora(n.cargado_en)})</span></div>`).join('')}
@@ -463,7 +466,7 @@ function tcDetalleEstados(c) {
   return l.map(([k, t, col]) => `<span class="tc-estado"><b style="color:${col}">${est[k]}</b> ${t}</span>`).join('');
 }
 function tcCerrar() { tcPanel = null; $('tc-panel').classList.remove('on'); $('tc-fondo').classList.remove('on'); }
-const tcColorEv = t => t === 'ne' ? 'var(--danger)' : t === 'ent' ? 'var(--success)' : 'var(--text-muted)';
+const tcColorEv = t => t === 'ne' ? 'var(--danger)' : t === 'ent' ? 'var(--success)' : t === 'raro' ? 'var(--warning)' : t === 'asig' ? 'var(--info-text)' : 'var(--text-muted)';
 const tcEvento = ev => `<div class="tc-ev"><span class="h">${tcHora(ev.cuando)}</span><span class="tc-dot" style="background:${tcColorEv(ev.tipo)}"></span>${esc(ev.texto)}</div>`;
 
 function tcChipNE(n) {
@@ -487,7 +490,7 @@ function tcTarjetaNE(n, conChofer) {
     <div class="tc-ne-obs">${n.obs.length ? n.obs.map(o => '“' + esc(o) + '”').join('<br>') : '<span style="color:var(--danger)">Sin observación del chofer</span>'}</div>
     <div class="tc-fotos">${fotos.length ? fotos.map(f => `<a href="${esc(f)}" target="_blank" rel="noopener"><img src="${esc(f)}" loading="lazy" alt="Foto del no entregado"></a>`).join('') : '<span style="color:var(--danger);font-size:13px">Sin foto</span>'}</div>
     ${n.final === 'entregado' ? `<div class="alert-banner alert-success" style="margin:6px 0">✅ ${tcTextoFinal(n)}: no cuenta como no entregado</div>`
-      : n.final === 'otro' ? '<div class="tc-sub" style="margin:6px 0">↪ Ya no está en su ruta: lo tiene otro chofer y todavía no se entregó</div>' : ''}
+      : n.final === 'otro' ? `<div class="tc-sub" style="margin:6px 0">↪ Ya no está en su ruta: lo tiene ${n.final_quien ? esc(n.final_quien) : 'otro chofer'} y todavía no se entregó</div>` : ''}
     <div class="tc-ne-pie">${tcChipNE(n)}${Number(n.lat) && Number(n.lon) ? `<a class="tc-sub" href="https://www.google.com/maps?q=${Number(n.lat)},${Number(n.lon)}" target="_blank" rel="noopener">📍 dónde marcó la visita</a>` : ''}
       ${n.quien && normalizar(n.quien) !== normalizar(n.chofer) ? `<span class="tc-sub">· lo cargó ${esc(n.quien)}</span>` : ''}</div></div>`;
 }
@@ -581,7 +584,7 @@ function tcExcelNe() {
     ['Chofer', 'Zona', 'Envío', 'Estado', 'Hora', 'Cliente', 'Dirección', 'Foto', 'Observación del chofer', 'Resultado', 'Qué falta / por qué', 'Cómo terminó', 'Fotos'].map(t => E(t, 'encabezado')),
     ...lista.map(n => [E(n.chofer), E(zonaDe(n.cid)), E(Number(n.did) || n.did), E(n.estado), E(n.hora), E(n.cliente), E(tcDireccion(n.direccion, n.localidad), 'ajustar'),
       E(n.fotos.length ? 'Sí' : 'No'), E(n.obs.join(' / '), 'ajustar'), E(n.cumple === 'anterior' ? 'De otro día' : n.final === 'entregado' ? 'No cuenta' : RES[n.cumple] || n.cumple), E(n.motivo, 'ajustar'),
-      E(n.final === 'entregado' ? tcTextoFinal(n) : n.final === 'otro' ? 'Lo tiene otro chofer, sin entregar' : 'Sigue no entregado', 'ajustar'), E(n.fotos.join(' '), 'ajustar')]),
+      E(n.final === 'entregado' ? tcTextoFinal(n) : n.final === 'otro' ? `Lo tiene ${n.final_quien || 'otro chofer'}, sin entregar` : 'Sigue no entregado', 'ajustar'), E(n.fotos.join(' '), 'ajustar')]),
   ];
   descargarArchivo(crearXlsx({ nombre: 'No entregados', pie: `Torre de control · No entregados ${tcD.fecha}`, anchos: [26, 12, 11, 20, 7, 16, 34, 6, 34, 13, 30, 30, 40], filas, combinar: ['A1:M1', 'A2:M2'], horizontal: true }),
     `No entregados ${tcD.fecha}.xlsx`);

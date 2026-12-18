@@ -7,11 +7,11 @@ const MEDIODIA = Date.UTC(2026, 11, 4, 15, 0, 0);
 const MIN = 60000;
 
 // Lightdata falso: cuenta las consultas, como para ver que no se le carga de más
-function falso({ choferes, rutas = {}, fichas = {}, nombres }) {
+function falso({ choferes, rutas = {}, fichas = {}, nombres, envios = {} }) {
   const f = {
     pedidos: { enMano: 0, nombres: 0, ruta: 0, ficha: 0 },
-    estado: { choferes, rutas, fichas },
-    async enMano() { f.pedidos.enMano++; return { estado: true, hora: '12:00', dataChofer: f.estado.choferes, dataEnvios: {} }; },
+    estado: { choferes, rutas, fichas, envios },
+    async enMano() { f.pedidos.enMano++; return { estado: true, hora: '12:00', dataChofer: f.estado.choferes, dataEnvios: f.estado.envios }; },
     async nombres() { f.pedidos.nombres++; return nombres || { 1: 'Lucas Roa', 2: 'David Maciel', 3: 'DD Deposito Deposito', 4: 'Mensajeria JM' }; },
     async ruta(cid) { f.pedidos.ruta++; return { dataEnvios: f.estado.rutas[cid] || {} }; },
     async ficha(did) { f.pedidos.ficha++; return f.estado.fichas[did] || {}; },
@@ -196,11 +196,17 @@ describe('torre: el lector', () => {
     f.estado.choferes = { 1: ch(1, 0, 0, 1), 2: ch(31, 11, 0, 20), 4: ch(20, 1, 0, 19, { 1: 0 }) };
     await leerTorre(db, f, MEDIODIA + 10 * MIN);
     d = JSON.parse((await db.prepare('SELECT choferes FROM torre_dia WHERE fecha = ?').bind(jornada(MEDIODIA)).first()).choferes);
+    // La salida se confirma en la lectura siguiente (filtro de saltos): JM salió a los 5 y a los 10 sigue en camino
     expect(d[4].salidas).toEqual([{ en: MEDIODIA + 5 * MIN, base: 0, baseEnt: 0, prim: MEDIODIA + 10 * MIN }]);   // primera entrega a los 10 min
+    expect(d[2].salidas).toHaveLength(1);
+    expect(d[2].salidaProv).toEqual({ en: MEDIODIA + 10 * MIN, base: 11, baseEnt: 11 });   // en espera
+    await leerTorre(db, f, MEDIODIA + 15 * MIN);
+    d = JSON.parse((await db.prepare('SELECT choferes FROM torre_dia WHERE fecha = ?').bind(jornada(MEDIODIA)).first()).choferes);
     expect(d[2].salidas).toEqual([{ en: MEDIODIA, antes: 1, base: 0, baseEnt: 0, prim: MEDIODIA + 5 * MIN }, { en: MEDIODIA + 10 * MIN, base: 11, baseEnt: 11 }]);   // la 2da salida arranca con 11 hechos
+    expect(d[2].salidaProv).toBeUndefined();
     expect(d[1]).toMatchObject({ deAyer: 1, salidas: [] });
     const { results } = await db.prepare("SELECT nombre, texto FROM torre_eventos WHERE tipo = 'ini' ORDER BY id").all();
-    expect(results.map((x) => x.texto)).toEqual(['puso 20 paquetes en camino', 'salió a repartir (20 en camino)']);
+    expect(results.map((x) => x.texto)).toEqual(['puso 20 paquetes en camino', 'salió a repartir a las 12:10 (20 en camino)']);
   });
 
   it('un no entregado de antes que le vuelven a asignar (lo marca otra persona a la mañana) es de otro día', async () => {
@@ -265,6 +271,108 @@ describe('torre: el lector', () => {
     expect(await leerTorre(db, f, MEDIODIA)).toMatchObject({ leyo: false });
     const dia = await db.prepare('SELECT mensaje FROM torre_dia').first();
     expect(dia.mensaje).toContain('exceso de solicitudes');
+  });
+});
+
+describe('torre: memoria por paquete y filtro de saltos', () => {
+  const datosDe = async () => JSON.parse((await db.prepare('SELECT choferes FROM torre_dia WHERE fecha = ?').bind(jornada(MEDIODIA)).first()).choferes);
+
+  it('los no entregados de otro día que le asignan no son suyos ni cuentan como trabajo, y se anotan sin pedir fichas', async () => {
+    // Ayer, 900-902 estuvieron en la calle
+    await db.prepare("INSERT INTO torre_dia (fecha, choferes, ultima, paquetes) VALUES ('2026-12-03', '{}', 1, ?)")
+      .bind(JSON.stringify({ 900: ['7', 'h', 1], 901: ['7', 'h', 1], 902: ['7', 'h', 1] })).run();
+    const f = falso({ choferes: { 1: ch(2, 0, 0, 0, { 1: 2 }) }, envios: { 1: [10, 11] } });
+    await leerTorre(db, f, MEDIODIA);
+    // A la mañana se los asignan ya no entregados
+    f.estado.choferes = { 1: ch(5, 0, 3, 0, { 1: 2 }) };
+    f.estado.envios = { 1: [10, 11, 900, 901, 902] };
+    f.estado.rutas = { 1: { 900: { estado_envio: '6' }, 901: { estado_envio: '6' }, 902: { estado_envio: '6' }, 10: { estado_envio: '1' }, 11: { estado_envio: '1' } } };
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    const c = (await datosDe())[1];
+    expect(c).toMatchObject({ neTraido: 3, viejos: 3, salidas: [], ultimo: 0 });
+    const { results: ev } = await db.prepare("SELECT tipo FROM torre_eventos WHERE tipo = 'ne'").all();
+    expect(ev).toEqual([]);                                   // no es "3 no entregados" suyos
+    const ne = (await db.prepare("SELECT did, cumple FROM torre_ne ORDER BY did").all()).results;
+    expect(ne.map((x) => x.cumple)).toEqual(['anterior', 'anterior', 'anterior']);
+    expect(f.pedidos.ficha).toBe(0);                          // sin cargar a Lightdata
+    const { torre } = await conTorre();
+    const d = await torre({ action: 'torre_datos', fecha: jornada(MEDIODIA) });
+    expect(d.choferes[0]).toMatchObject({ ne: 0, neLightdata: 3 });
+  });
+
+  it('paquetes en camino que le pasan desde otro chofer no son una salida; queda en la actividad de quien reparte', async () => {
+    const f = falso({ choferes: { 1: ch(1, 0, 0, 0, { 1: 1 }), 2: ch(3, 0, 0, 3) }, envios: { 1: [10], 2: [20, 21, 22] } });
+    await leerTorre(db, f, MEDIODIA);
+    f.estado.choferes = { 1: ch(3, 0, 0, 2, { 1: 1 }), 2: ch(1, 0, 0, 1) };
+    f.estado.envios = { 1: [10, 21, 22], 2: [20] };
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    f.estado.choferes = { 1: ch(3, 0, 0, 2, { 1: 1 }), 2: ch(1, 1, 0, 0) };
+    await leerTorre(db, f, MEDIODIA + 10 * MIN);
+    const d = await datosDe();
+    expect(d[1]).toMatchObject({ caminoTraido: 2, salidas: [] });
+    expect(d[1].salidaProv).toBeUndefined();
+    expect(d[2].ultimo).toBe(MEDIODIA + 10 * MIN);             // que le saquen paquetes no es moverse; entregar sí
+    const { results } = await db.prepare("SELECT cid, texto FROM torre_eventos WHERE tipo = 'asig'").all();
+    expect(results).toEqual([{ cid: '2', texto: 'le sacaron 2 paquetes (2 a Lucas Roa)' }]);
+  });
+
+  it('un no entregado que pasa a otro chofer: se anota quién lo tiene y si lo entrega', async () => {
+    const f = falso({ choferes: { 1: ch(1, 0, 0, 1), 2: ch(2, 1, 0, 1) }, envios: { 1: [10], 2: [20, 21] } });
+    await leerTorre(db, f, MEDIODIA);
+    await db.prepare(`INSERT INTO torre_ne (fecha, did, cid, chofer, estado, cumple, motivo, detectado) VALUES (?, '21', '2', 'David Maciel', 'No entregado', 'si', '', 1)`).bind(jornada(MEDIODIA)).run();
+    f.estado.choferes = { 1: ch(2, 0, 0, 2), 2: ch(1, 1, 0, 0) };
+    f.estado.envios = { 1: [10, 21], 2: [20] };
+    f.estado.rutas = { 1: { 10: { estado_envio: '2' }, 21: { estado_envio: '2' } } };
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    expect(await db.prepare("SELECT final, final_quien FROM torre_ne WHERE did = '21'").first()).toEqual({ final: 'otro', final_quien: 'Lucas Roa' });
+    f.estado.rutas = { 1: { 10: { estado_envio: '2' }, 21: { estado_envio: '5' } } };
+    f.estado.choferes = { 1: ch(2, 1, 0, 1), 2: ch(1, 1, 0, 0) };
+    await leerTorre(db, f, MEDIODIA + 40 * MIN);
+    expect(await db.prepare("SELECT final, final_quien FROM torre_ne WHERE did = '21'").first()).toEqual({ final: 'entregado', final_quien: 'Lucas Roa' });
+  });
+
+  it('si los entregados bajan, espera una lectura; si se repite, lo toma', async () => {
+    const f = falso({ choferes: { 1: ch(30, 20, 0, 10) } });
+    await leerTorre(db, f, MEDIODIA);
+    f.estado.choferes = { 1: ch(30, 15, 0, 15) };
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    expect((await datosDe())[1]).toMatchObject({ ent: 20, camino: 10, raro: { en: MEDIODIA + 5 * MIN } });
+    f.estado.choferes = { 1: ch(30, 21, 0, 9) };                 // fue un error de un rato: vuelve
+    await leerTorre(db, f, MEDIODIA + 10 * MIN);
+    expect((await datosDe())[1]).toMatchObject({ ent: 21, camino: 9 });
+    expect((await datosDe())[1].raro).toBeUndefined();
+    f.estado.choferes = { 1: ch(30, 18, 0, 12) };
+    await leerTorre(db, f, MEDIODIA + 15 * MIN);
+    f.estado.choferes = { 1: ch(30, 18, 0, 12) };
+    await leerTorre(db, f, MEDIODIA + 20 * MIN);
+    expect((await datosDe())[1]).toMatchObject({ ent: 18 });       // se repitió: era cierto
+    const { results } = await db.prepare("SELECT texto FROM torre_eventos WHERE tipo = 'raro' ORDER BY id").all();
+    expect(results.map((x) => x.texto)).toEqual([
+      'Lightdata le bajó los entregados de 20 a 15: se espera la próxima lectura para confirmarlo',
+      'Lightdata le bajó los entregados de 21 a 18: se espera la próxima lectura para confirmarlo',
+      'se confirmó: Lightdata le bajó los entregados de 21 a 18']);
+  });
+
+  it('una salida que dura una sola lectura no cuenta', async () => {
+    const f = falso({ choferes: { 1: ch(10, 0, 0, 0, { 1: 10 }) } });
+    await leerTorre(db, f, MEDIODIA);
+    f.estado.choferes = { 1: ch(10, 0, 0, 10, { 1: 0 }) };
+    await leerTorre(db, f, MEDIODIA + 5 * MIN);
+    f.estado.choferes = { 1: ch(10, 0, 0, 0, { 1: 10 }) };     // Lightdata los volvió a planta
+    await leerTorre(db, f, MEDIODIA + 10 * MIN);
+    const c = (await datosDe())[1];
+    expect(c.salidas).toEqual([]);
+    expect(c.salidaProv).toBeUndefined();
+  });
+
+  it('si de golpe desaparece más de la mitad de los paquetes, espera la próxima lectura', async () => {
+    const f = falso({ choferes: { 1: ch(60, 10, 0, 50), 2: ch(40, 0, 0, 40) } });
+    await leerTorre(db, f, MEDIODIA);
+    f.estado.choferes = { 1: ch(20, 10, 0, 10), 2: ch(0, 0, 0, 0) };
+    expect(await leerTorre(db, f, MEDIODIA + 5 * MIN)).toMatchObject({ leyo: false, motivo: 'lectura rara: se espera la próxima' });
+    expect((await datosDe())[1]).toMatchObject({ asig: 60 });
+    expect(await leerTorre(db, f, MEDIODIA + 10 * MIN)).toMatchObject({ leyo: true });
+    expect((await datosDe())[1]).toMatchObject({ asig: 20 });
   });
 });
 
