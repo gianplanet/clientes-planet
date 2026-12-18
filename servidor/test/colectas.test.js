@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { crearUsuario, entrar, escenario, db } from './ayuda.js';
+import { crearUsuario, entrar, escenario, db, llamar } from './ayuda.js';
 import { hoyAR } from '../src/colectas.js';
 
 const LETRAS = 'DLMXJVS';
@@ -495,5 +495,40 @@ describe('colectas: perfil del chofer', () => {
     await colectas({ action: 'col_punto', ...p, direccion: 'Otra 123' });
     p = (await colectas({ action: 'col_datos' })).puntos.find((x) => x.id === anika);
     expect(p.lat).toBeNull();
+  });
+});
+
+describe('colectas: depósito (entró / salió) y la tele', () => {
+  it('Entró pasa sus colectas al depósito, Salió cierra la descarga y la tele lo ve con su link', async () => {
+    const { colectas } = await conColectas();
+    const { moto } = await cargarBase(colectas);
+    const hoy = hoyAR();
+    // Una colecta de hoy retirada por el chofer
+    const p = (await colectas({ action: 'col_datos' })).puntos[0];
+    const id = (await colectas({ action: 'col_agregar', fecha: hoy, punto_id: p.id, chofer_id: moto })).id;
+    await colectas({ action: 'col_guardar', id, estado: 'retirada', retiro: '10:00', paquetes: 12 });
+    let dep = await colectas({ action: 'col_deposito' });
+    expect(dep.llegando.map((l) => [l.chofer_id, l.paquetes])).toEqual([[moto, 12]]);
+
+    const e = await colectas({ action: 'col_entro', chofer_id: moto });
+    expect(e).toMatchObject({ ok: true, colectas: 1 });
+    expect((await colectas({ action: 'col_entro', chofer_id: moto })).error).toMatch(/ya está descargando/);
+    expect((await colectas({ action: 'col_dia', fecha: hoy })).colectas.find((c) => c.id === id).estado).toBe('hecha');
+    dep = await colectas({ action: 'col_deposito' });
+    expect(dep.llegando).toEqual([]);
+    expect(dep.descargando[0]).toMatchObject({ chofer_id: moto, paquetes: 12 });
+
+    expect((await colectas({ action: 'col_salio', id: e.id })).ok).toBe(true);
+    dep = await colectas({ action: 'col_deposito' });
+    expect(dep.descargando).toEqual([]);
+    expect(dep.resumen).toMatchObject({ salieron: 1, paquetes: 12 });
+
+    // La tele: sin sesión, solo con la clave del link; al cambiarla, la vieja deja de andar
+    const { clave } = await colectas({ action: 'col_tele' });
+    expect((await llamar({ action: 'tele_datos', t: clave })).salieron).toHaveLength(1);
+    expect((await llamar({ action: 'tele_datos', t: 'otra' })).ok).toBe(false);
+    const nueva = (await colectas({ action: 'col_tele', nueva: true })).clave;
+    expect((await llamar({ action: 'tele_datos', t: clave })).ok).toBe(false);
+    expect((await llamar({ action: 'tele_datos', t: nueva })).ok).toBe(true);
   });
 });

@@ -55,7 +55,7 @@ test('agregar un cliente, cargarlo en el día, retirar y llegar a la base', asyn
   await page.locator('.col-pick-op.sin').click();
   await expect(fila.locator('.col-chofer')).toHaveText('Sin chofer');
   await fila.locator('.col-chofer').click();
-  await page.locator('.col-pick-busca').fill(nombre.slice(0, 6));
+  await page.locator('.col-pick-busca').fill(nombre.split('-').slice(1).join('-'));   // la parte única (en paralelo hay otros "Polimeni")
   await page.locator('.col-pick-busca').press('Enter');
   await expect(fila.locator('.col-chofer')).toContainText(nombre);
   await fila.locator('.col-paq').fill('38');
@@ -105,5 +105,38 @@ test('Planet sin el permiso no ve Colectas; con el permiso, sí', async ({ brows
   await page.click('#colectas-btn');
   await expect(page.locator('#planet-colectas')).toHaveClass(/active/);
   await apiDe(admin, { action: 'editar_usuario', usuario: 'beto.planet', colectas: false });
+  expect(page.errores).toEqual([]);
+});
+
+test('depósito: Entró y Salió con reloj, y la tele lo muestra con su link', async ({ browser }) => {
+  const page = await ventana(browser);
+  await entrarColectas(page);
+  const cliente = await cargarCliente(page);
+  // Una colecta de hoy retirada por su chofer habitual
+  const hoy = await page.evaluate(() => colHoy());
+  const { puntos } = await apiDe(page, { action: 'col_datos' });
+  const p = puntos.find((x) => x.cliente === cliente);
+  const { id } = await apiDe(page, { action: 'col_agregar', fecha: hoy, punto_id: p.id });
+  await apiDe(page, { action: 'col_guardar', id, estado: 'retirada', retiro: '10:00', paquetes: 9 });
+  await page.evaluate(() => colCargarDatos());
+
+  await page.click('.col-tab[data-v="deposito"]');
+  const fila = page.locator('.dep-card', { hasText: cliente });
+  await expect(fila).toContainText('9 paq.');
+  await fila.locator('.dep-btn.entro').click();
+  const descargando = page.locator('.dep-card[data-entro]', { hasText: cliente });
+  await expect(descargando.locator('.dep-reloj')).toHaveText(/^00:0\d$/);
+
+  // La tele, con el link de Colectas → Depósito
+  const { clave } = await apiDe(page, { action: 'col_tele' });
+  const tele = await page.context().newPage();
+  await tele.goto('/tele.html?t=' + clave);
+  await expect(tele.locator('.anden[data-entro]')).toContainText('9 paq.');
+  await expect(tele.locator('.anden.libre')).toHaveCount(3);
+
+  await descargando.locator('.dep-btn.salio').click();
+  await expect(page.locator('.dep-card.salio')).toHaveCount(1);
+  await tele.reload();
+  await expect(tele.locator('.anden.libre')).toHaveCount(4);
   expect(page.errores).toEqual([]);
 });

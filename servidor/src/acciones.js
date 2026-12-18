@@ -11,6 +11,7 @@
 //   torre   → gente de Planet o de "Solo secciones" con el permiso de Torre de control
 //   recorridos → quien tenga Colectas o Torre de control (recorridos GPS de los choferes)
 
+import { depositoDia, marcarEntro, marcarSalio, borrarDescarga, claveTele, datosTele } from './colectas_deposito.js';
 import { ok, err, authErr } from './http.js';
 import { login, logout, usuarioDeSesion, esPlanet, esAdmin, tieneCobros, tieneColectas, tieneTorre, soloUnModulo, soloCobros, soloColectas, soloSecciones, soloChofer } from './auth.js';
 import { listarConsultas, ultimoCambio, nuevaConsulta, responder, cambiarEstado } from './consultas.js';
@@ -151,6 +152,13 @@ const ACCIONES = {
   col_confirmar: { acceso: 'colectas', fn: ({ db, me, p }) => confirmarColecta(db, me, p) },
   col_ruta: { acceso: 'colectas', fn: ({ db, p }) => guardarRuta(db, p) },
   col_ubicar_punto: { acceso: 'colectas', fn: ({ db, p }) => ubicarPunto(db, p) },
+  // Depósito: quién entra a descargar y cuándo sale; la tele lo muestra con un link sin sesión
+  col_deposito: { acceso: 'colectas', fn: ({ db, env }) => depositoDia(db, env) },
+  col_entro: { acceso: 'colectas', fn: ({ db, me, p }) => marcarEntro(db, me, p) },
+  col_salio: { acceso: 'colectas', fn: ({ db, me, p }) => marcarSalio(db, me, p) },
+  col_descarga_borrar: { acceso: 'colectas', fn: ({ db, p }) => borrarDescarga(db, p) },
+  col_tele: { acceso: 'colectas', fn: ({ db, p }) => claveTele(db, p) },
+  tele_datos: { acceso: 'publica', fn: ({ db, env, p }) => datosTele(db, env, p) },
 
   // Perfil del chofer
   chf_dia: { acceso: 'chofer', fn: ({ db, env, me, p }) => miDia(db, env, me, p) },

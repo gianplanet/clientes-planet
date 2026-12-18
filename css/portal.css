@@ -1553,3 +1553,24 @@ body {
 .col-pick-op b { font-size: 11px; color: var(--text-secondary); background: var(--input-bg); border-radius: 10px; padding: 0 7px; }
 .col-pick-op.sin { color: var(--text-secondary); border-top: 1px solid var(--card-border); border-radius: 0; margin-top: 4px; }
 .col-pick-vacio { padding: 10px 8px; font-size: 13px; color: var(--text-secondary); }
+
+/* Colectas · Depósito (encargado): colores del manual de marca */
+.dep-cifras { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; max-width: 1000px; }
+.dep-cifras > div { background: #F5F5F5; border: 2px solid #2D3177; border-radius: 18px; padding: 12px 16px; color: #2D3177; }
+.dep-cifras b { display: block; font-size: 28px; font-weight: 300; } .dep-cifras span { font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
+.dep-t { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #2D3177; margin: 20px 0 8px; }
+.dep-card { display: grid; grid-template-columns: 1fr auto auto; gap: 16px; align-items: center; background: var(--card); border: 1px solid var(--card-border); border-radius: 14px; padding: 12px 16px; margin-bottom: 8px; max-width: 1000px; }
+.dep-card b { font-size: 16px; } .dep-card small { display: block; color: var(--text-secondary); font-size: 13px; margin-top: 2px; }
+.dep-card[data-entro] { border: 2px solid #2D3177; }
+.dep-reloj { font-size: 30px; font-weight: 300; font-variant-numeric: tabular-nums; color: #2D3177; min-width: 100px; text-align: right; }
+.dep-reloj.tarde { color: #FF494A; font-weight: 600; }
+.dep-card:has(.dep-reloj.tarde) { border-color: #FF494A; }
+.dep-acc { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.dep-btn { border: none; border-radius: 30px; padding: 10px 26px; font: inherit; font-size: 14px; font-weight: 400; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; color: #fff; }
+.dep-btn.entro { background: #2D3177; } .dep-btn.salio { background: #023BA5; }
+.dep-eta { color: #023BA5; font-weight: 600; }
+.dep-dur { font-size: 18px; font-weight: 600; color: #2D3177; } .dep-dur.tarde { color: #FF494A; }
+.dep-card.salio { opacity: .85; }
+.dep-otro { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 6px 0 4px; max-width: 1000px; }
+.dep-otro .col-elegir { min-width: 220px; }
+@media (max-width: 700px) { .dep-cifras { grid-template-columns: repeat(2, 1fr); } .dep-card { grid-template-columns: 1fr auto; } .dep-acc { grid-column: 1 / -1; flex-direction: row; } }

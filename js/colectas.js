@@ -94,6 +94,7 @@ function colVista(v) {
   if (v === 'clientes') colPintarPuntos();
   if (v === 'choferes') colPintarChoferes();
   if (v === 'rutas') colCargarRutas();
+  if (v === 'deposito') colAbrirDeposito(); else if (typeof colCerrarDeposito === 'function') colCerrarDeposito();
   if (v === 'resumen') { if (!$('col-res-desde').value) colAtajoResumen('semana'); else colCargarResumen(); }
   clearInterval(colMapaTimer);
   if (v === 'mapa') { colCargarMapa(); colMapaTimer = setInterval(() => { if (!document.hidden && colVistaActual === 'mapa') colCargarMapa(); }, 2 * 60000); }

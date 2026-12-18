@@ -1,0 +1,40 @@
+/* Tele del depósito · colores y tipografía del manual de marca de Planet Logística
+   (indigo #2D3177, azul #023BA5, coral #FF494A solo para la descarga que se pasa de tiempo) */
+:root { --indigo: #2D3177; --azul: #023BA5; --coral: #FF494A; --tinta: #141416; --cuerpo: #666666; --sup: #F5F5F5; --gris: #E9E9E9; --borde: #BEBEBE; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--sup); color: var(--indigo); font-family: Rubik, system-ui, sans-serif; padding: 3vh 2.8vw; overflow: hidden; font-size: 1.2vw; }
+.num, .reloj, .v { font-variant-numeric: tabular-nums; }
+
+.cab { display: flex; align-items: center; gap: 1.5vw; margin-bottom: 3vh; }
+.cab h1 { margin: 0; font-weight: 300; font-size: 2.8vw; } .cab h1 b { font-weight: 700; }
+.reloj { margin-left: auto; font-size: 3.5vw; font-weight: 300; }
+.aviso { font-size: 1vw; color: var(--cuerpo); }
+
+.andenes { display: grid; grid-template-columns: repeat(var(--cols, 4), 1fr); gap: 1.2vw; margin-bottom: 3vh; }
+.anden { background: #fff; border: 2px solid var(--indigo); border-radius: 1.5vw; padding: 2vh 1.5vw; min-height: 28vh; display: flex; flex-direction: column; }
+.anden .nro { font-size: .85vw; font-weight: 600; letter-spacing: .14em; color: var(--cuerpo); }
+.anden .n { font-size: 1.9vw; font-weight: 600; margin-top: 1vh; }
+.anden .d { font-size: 1.15vw; font-weight: 300; color: var(--cuerpo); margin-top: .5vh; }
+.anden .v { font-size: 5vw; font-weight: 300; margin-top: auto; line-height: 1; }
+.anden .barra { height: 1vh; background: var(--gris); border-radius: 1vh; margin-top: 1.5vh; overflow: hidden; }
+.anden .barra i { display: block; height: 100%; background: var(--indigo); border-radius: 1vh; transition: width 1s linear; }
+.anden.tarde { border-color: var(--coral); } .anden.tarde .v { color: var(--coral); } .anden.tarde .barra i { background: var(--coral); }
+.anden.libre { background: transparent; border: 2px dashed var(--borde); color: #999; justify-content: center; align-items: center; font-size: 1.4vw; font-weight: 300; }
+
+.abajo { display: grid; grid-template-columns: 1.4fr 1fr; gap: 1.6vw; }
+.t { font-size: .95vw; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; margin: 0 0 1vh; }
+.llega { display: flex; justify-content: space-between; align-items: center; padding: 1.3vh 0; border-bottom: 2px solid var(--gris); }
+.llega .n { font-size: 1.9vw; font-weight: 600; } .llega .d { font-size: 1.15vw; font-weight: 300; color: var(--cuerpo); margin-top: .3vh; }
+.llega .v { font-size: 2.4vw; font-weight: 300; white-space: nowrap; }
+.llega .v small { font-size: 1.1vw; color: var(--cuerpo); }
+.vacio { font-size: 1.3vw; font-weight: 300; color: var(--cuerpo); padding: 1.5vh 0; }
+
+.prom { background: var(--indigo); color: #fff; border-radius: 1.5vw; padding: 3vh 2vw; align-self: start; }
+.prom b { display: block; font-size: 5.6vw; font-weight: 300; line-height: 1; }
+.prom span { font-size: .95vw; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
+.prom .mini { display: flex; gap: 2vw; margin-top: 2.5vh; font-size: 1.15vw; font-weight: 300; flex-wrap: wrap; }
+.prom .mini b { display: inline; font-size: 2.2vw; }
+
+.error { position: fixed; inset: auto 2vw 2vh auto; background: var(--tinta); color: #fff; padding: 1vh 1.2vw; border-radius: 1vw; font-size: 1vw; }
+.pantalla { display: grid; place-items: center; height: 80vh; text-align: center; font-size: 1.6vw; font-weight: 300; }

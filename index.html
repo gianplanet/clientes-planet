@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="Planet">
 <link rel="apple-touch-icon" href="logo.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap">
-<link rel="stylesheet" href="css/portal.css?v=49">
+<link rel="stylesheet" href="css/portal.css?v=50">
 </head>
 <body>
 
@@ -331,6 +331,7 @@
           <div class="col-tabs" role="tablist">
             <button class="col-tab on" data-v="dia" onclick="colVista('dia')">Día</button>
             <button class="col-tab" data-v="rutas" onclick="colVista('rutas')">Rutas</button>
+            <button class="col-tab" data-v="deposito" onclick="colVista('deposito')">Depósito</button>
             <button class="col-tab" data-v="clientes" onclick="colVista('clientes')">Clientes de colecta</button>
             <button class="col-tab" data-v="choferes" onclick="colVista('choferes')">Choferes</button>
             <button class="col-tab" data-v="resumen" onclick="colVista('resumen')">Resumen</button>
@@ -395,6 +396,17 @@
               <div id="col-mapa"></div>
               <div id="col-mapa-lista"></div>
             </div>
+          </div>
+
+          <div class="col-vista" id="col-v-deposito">
+            <div class="col-top">
+              <span class="field-hint">Tocá <b>Entró</b> cuando un chofer llega a descargar y <b>Salió</b> cuando se va. Lo mismo se ve en la tele del depósito.</span>
+              <span class="col-espacio"></span>
+              <button class="btn-chico" onclick="depTele('abrir')">📺 Abrir la tele</button>
+              <button class="btn-chico" onclick="depTele('copiar')">Copiar link</button>
+              <button class="btn-chico" onclick="depTele('nueva')" title="El link viejo deja de andar">Cambiar link</button>
+            </div>
+            <div id="dep-cuerpo"></div>
           </div>
 
           <div class="col-vista" id="col-v-rutas">
@@ -610,12 +622,13 @@
 <script src="js/xlsx.js?v=17"></script>
 <script src="js/cobros.js?v=33"></script>
 <script src="js/rendiciones.js?v=7"></script>
-<script src="js/colectas.js?v=12"></script>
+<script src="js/colectas.js?v=13"></script>
 <script src="js/elegir-chofer.js?v=1"></script>
 <script src="js/torre.js?v=21"></script>
 <script src="js/chofer.js?v=5"></script>
 <script src="js/app-chofer.js?v=2"></script>
 <script src="js/rutas.js?v=6"></script>
+<script src="js/deposito.js?v=1"></script>
 <script src="js/notas.js?v=13"></script>
 <script src="js/guia.js?v=14"></script>
 <script src="js/admin.js?v=21"></script>

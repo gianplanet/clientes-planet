@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const raiz = path.resolve(import.meta.dirname, '..');
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png' };
-const PERMITIDOS = /^\/(index\.html|logo\.png|css\/[\w-]+\.css|js\/[\w-]+\.js)$/;
+const PERMITIDOS = /^\/(index\.html|tele\.html|logo\.png|css\/[\w-]+\.css|js\/[\w-]+\.js)$/;
 
 createServer(async (req, res) => {
   let ruta = new URL(req.url, 'http://x').pathname;
