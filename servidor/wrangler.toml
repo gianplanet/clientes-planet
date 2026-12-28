@@ -26,7 +26,7 @@ crons = ["*/5 * * * *"]
 # Depósito (Italia 3340, San Andrés): "latitud,longitud" para el mapa y la hora de llegada de Colectas
 DEPOSITO = "-34.5534424,-58.5338053"
 VAPID_PUBLICA = "BHJf4v1KDyPFqXjuASYrrwiBxTsKHPlEcdv2Yf8RVRC0n6FdVATeeZmLqcazXQxS8qaTQklm9praJxnjyiJvax0"
-PORTAL_URL = "https://atencionalcliente.planetlog.com.ar/"
+PORTAL_URL = "https://portal.planetlog.com.ar/"
 # Cobros: desde qué día de entrega se arrastran los pendientes (el día que se empezó a usar el portal para los cobros).
 # Lo anterior se llevó en papel y no tiene marcas.
 # Corte de mes: se arranca el 30/11 porque la plata se rinde un día después de la entrega.
