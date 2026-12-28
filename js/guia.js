@@ -3,7 +3,7 @@
 // iniciarGuia(pasos, clave) sirve para otras guías (la de la Torre de control usa la suya).
 // Un paso puede traer `antes`: lo que hay que hacer antes de señalar (por ejemplo, cambiar de pestaña).
 const GUIA_CLIENTE = [
-  { titulo: '¡Hola!', texto: 'Te mostramos en un minuto cómo funciona el Portal de Clientes de Planet Logística.' },
+  { titulo: '¡Hola!', texto: 'Te mostramos en un minuto cómo funciona el Portal Planet.' },
   { el: () => $('client-stats'), titulo: 'Tus consultas',
     texto: 'Acá están todas juntas: las que le enviás vos a Planet y las que Planet te hace a vos sobre algún envío.' },
   { el: () => $('client-stats'), titulo: 'Resumen',

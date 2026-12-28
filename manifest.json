@@ -1,5 +1,5 @@
 {
-  "name": "Portal de Clientes Planet",
+  "name": "Portal Planet",
   "short_name": "Planet",
   "description": "Consultas de envíos entre Planet y sus clientes",
   "start_url": "./",

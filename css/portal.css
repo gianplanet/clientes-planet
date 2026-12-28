@@ -118,7 +118,7 @@ body {
   min-height: 100vh; padding: 40px 16px; max-width: 420px; margin: 0 auto;
 }
 .login-logo {
-  width: 230px; height: auto; margin-bottom: 26px;
+  width: 230px; height: auto; margin-bottom: 32px;
 }
 /* Fondo de marca, también en modo oscuro: el logo blanco va sobre el indigo del manual */
 #screen-login { background: #2D3177; }
@@ -126,11 +126,8 @@ body {
   width: 40px; height: 40px; object-fit: contain; flex-shrink: 0;
   background: #fff; border-radius: 10px; padding: 4px; border: 1px solid var(--card-border);
 }
-.login-subtitle { font-size: 24px; font-weight: 400; color: #fff; margin-bottom: 28px; text-align: center; }
-.login-subtitle b { font-weight: 700; text-transform: uppercase; }
 /* Filete coral: el único acento de la pantalla */
-.login-subtitle::after, .saludo h1::after { content: ''; display: block; width: 44px; height: 4px; border-radius: 2px; background: var(--coral); margin-top: 10px; }
-.login-subtitle::after { margin-left: auto; margin-right: auto; }
+.saludo h1::after { content: ''; display: block; width: 44px; height: 4px; border-radius: 2px; background: var(--coral); margin-top: 10px; }
 .login-form { background: var(--card); border-radius: 18px; padding: 24px 20px; width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 14px; }
 .login-error {
   font-size: 13px; color: var(--danger); text-align: center;
