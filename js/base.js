@@ -20,7 +20,7 @@ function esc(s) {
 function jsArg(v) { return esc(JSON.stringify(v)); }
 
 // Color del avatar, siempre el mismo para el mismo nombre
-const COLORES_AVATAR = ['#d97706', '#2563eb', '#7c3aed', '#059669', '#dc2626', '#0891b2', '#c026d3', '#ea580c'];
+const COLORES_AVATAR = ['#d97706', '#023BA5', '#7c3aed', '#059669', '#dc2626', '#0891b2', '#c026d3', '#ea580c'];
 function hashTexto(s) {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = s.charCodeAt(i) + ((h << 5) - h);

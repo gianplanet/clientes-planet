@@ -408,7 +408,7 @@ async function rutaPintarMapa() {
       linea.push([pos.lat, pos.lng]);
     });
     if (dep) linea.push([dep.lat, dep.lng]);
-    if (linea.length > 2) L.polyline(linea, { color: ['#2563eb', '#059669', '#d97706', '#7c3aed'][v % 4], weight: 3, opacity: 0.7, dashArray: '6 6' }).addTo(rutaCapa);
+    if (linea.length > 2) L.polyline(linea, { color: ['#023BA5', '#059669', '#d97706', '#7c3aed'][v % 4], weight: 3, opacity: 0.7, dashArray: '6 6' }).addTo(rutaCapa);
   });
   if (puntos.length > 1) rutaMapa.fitBounds(puntos, { padding: [30, 30], maxZoom: 14 });
   else if (puntos.length) rutaMapa.setView(puntos[0], 13);

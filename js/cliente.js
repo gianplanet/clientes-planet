@@ -7,8 +7,6 @@ let busquedaCliente = '';
 function abrirVistaCliente() {
   $('client-name').textContent = sesion.nombre;
   $('client-org').textContent = sesion.cliente;
-  $('client-avatar').textContent = (sesion.nombre || '?')[0];
-  $('client-avatar').style.background = avatarColor(sesion.nombre);
   mostrarPantalla('screen-client');
 }
 
@@ -41,7 +39,7 @@ function pintarCliente() {
         <button class="alert-cerrar" onclick="marcarTodosLosCierresVistos()" title="Entendido">✕</button>
       </div>` : '');
 
-  armarListaCliente(consultas, 'client-list', 'No tenés consultas todavía');
+  armarListaCliente(consultas, 'client-list', 'Todavía no tenés consultas. Tocá + y contanos por qué envío nos escribís.');
 
   if (primeraVez) entrada(tarjetasDe('client-list'));
   marcarNovedades(consultas, 'card-');
@@ -68,10 +66,10 @@ function avisoEspera(texto) {
 const clientTabEstado = {};   // lista → 'espera' | 'pendiente' | 'proceso' | 'cerrado' | 'Todos'
 const _listasCliente = {};
 const SOLAPAS_CLIENTE = [
-  { g: 'pendiente', icono: '⏳', label: 'Pendiente' },
-  { g: 'proceso',   icono: '🔄', label: 'En proceso' },
-  { g: 'espera',    icono: '💬', label: 'Esperan tu respuesta' },
-  { g: 'cerrado',   icono: '✓',  label: 'Cerradas' }
+  { g: 'pendiente', label: 'Pendiente' },
+  { g: 'proceso',   label: 'En proceso' },
+  { g: 'espera',    label: 'Esperan tu respuesta' },
+  { g: 'cerrado',   label: 'Cerradas' }
 ];
 function solapaInicial(lista) {
   const hay = g => lista.some(c => grupoCliente(c.estado) === g);
@@ -88,7 +86,7 @@ function armarListaCliente(lista, contId, vacio) {
   const n = g => lista.filter(c => grupoCliente(c.estado) === g).length;
   const chips = SOLAPAS_CLIENTE.map(t => {
     const act = vista === t.g;
-    return `<button class="client-chip ${act ? 'active' : ''}" data-v="${t.g}" onclick="elegirSolapaCliente(${jsArg(contId)}, ${jsArg(t.g)}, this)" style="${estiloSolapa(t.g, act)}">${t.icono} ${t.label} <span class="cnt">${n(t.g)}</span></button>`;
+    return `<button class="client-chip ${act ? 'active' : ''}" data-v="${t.g}" onclick="elegirSolapaCliente(${jsArg(contId)}, ${jsArg(t.g)}, this)" style="${estiloSolapa(t.g, act)}">${t.label} <span class="cnt">${n(t.g)}</span></button>`;
   }).join('') +
     `<button class="client-chip ${vista === 'Todos' ? 'active' : ''}" data-v="Todos" onclick="elegirSolapaCliente(${jsArg(contId)}, 'Todos', this)">Todas <span class="cnt">${lista.length}</span></button>` + chipOrden();
   $(contId).innerHTML = `<div class="client-filter estado-chips">${chips}</div><div class="estado-lista"></div>`;
@@ -290,7 +288,7 @@ async function enviarNuevaConsultaCliente() {
   cerrarNuevaConsultaCliente();
   // Que la vea enseguida: queda en la solapa Pendiente
   if (clientTabEstado['client-list'] !== 'Todos') clientTabEstado['client-list'] = 'pendiente';
-  toast('✓ Consulta #' + res.id + ' creada', { desc: 'Planet ya la puede ver. Te avisamos acá cuando respondan.' });
+  toast('✓ Consulta #' + res.id + ' creada', { desc: 'Ya la recibimos. Te avisamos acá cuando te respondamos.' });
   refrescar();
 }
 
