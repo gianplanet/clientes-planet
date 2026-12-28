@@ -134,6 +134,8 @@ function armarEnvio(row, det) {
     direccion: h.destination_shipping_address_line || '',
     entreCalles: h.destination_comments || '',
     localidad: h.destination_city_name || '',
+    municipio: h.destination_municipality_name || '',
+    idml: h.ml_shipment_id || '',          // en los directos, el número que ve el cliente
     provincia: h.destination_state_name || '',
     cp: row.cp || h.destination_shipping_zip_code || '',
     zona: row.zona || '',
@@ -505,4 +507,37 @@ export async function ubicacionesLightdata(env) {
     });
   }
   return salida;
+}
+
+// ── DEVOLUCIONES ───────────────────────────────────────────
+// El envío de un QR escaneado. Con el número interno (did, etiquetas directas)
+// alcanza la ficha; con el número de envío (Mercado Libre o escrito a mano) hay
+// que buscarlo antes en el listado. El filtro del panel es "contiene", y un
+// número corto se repite entre clientes: solo vale el idéntico.
+const DEVOLUCION_DIAS = 180;
+export async function envioParaDevolucion(env, leido, cliente) {
+  if (leido.did) return detallePorDid(env, leido.did);
+  const dia = (ms) => new Date(ms - 3 * 3600000).toISOString().slice(0, 10);
+  const filtro = {
+    tracking_number: leido.numero, nombrecliente: String(cliente || ''),
+    fecha_desde: fechaPanel(dia(Date.now() - DEVOLUCION_DIAS * 86400000)),
+  };
+  try {
+    let cookie = await cookieVigente(env, false);
+    let data = await pedirListado(cookie, filtro, 1, 50);
+    if (sesionVencida(data)) { cookie = await cookieVigente(env, true); data = await pedirListado(cookie, filtro, 1, 50); }
+    if (sesionVencida(data)) return { encontrado: false, motivo: 'lightdata_error' };
+    const rows = Array.isArray(data.rows) ? data.rows : Object.values(data.rows || {});
+    const iguales = rows.filter((r) => String(r.tracking).trim().toLowerCase() === leido.numero.toLowerCase());
+    if (iguales.length > 1) return { encontrado: false, varios: true, candidatos: iguales.slice(0, 10).map(resumenFila) };
+    if (!iguales.length) return { encontrado: false, motivo: Number(data.totalPaginas) > 1 ? 'falta_cliente' : 'no_esta' };
+    // Hay más páginas: puede haber otro cliente con el mismo número corto
+    if (Number(data.totalPaginas) > 1 && !cliente) return { encontrado: false, varios: true, candidatos: iguales.map(resumenFila) };
+    const det = await pedirDetalle(cookie, iguales[0].did);
+    if (!det || !det.header) return { encontrado: false, motivo: 'lightdata_error' };
+    return armarEnvio(iguales[0], det);
+  } catch (e) {
+    console.error('Devoluciones: Lightdata', e);
+    return { encontrado: false, motivo: 'lightdata_error' };
+  }
 }

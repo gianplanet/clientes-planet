@@ -9,11 +9,12 @@
 //   cobros  → los de "solo Cobros" y la gente de Planet con el permiso (ver auth.js)
 //   colectas → los de "solo Colectas" y la gente de Planet con el permiso
 //   torre   → gente de Planet o de "Solo secciones" con el permiso de Torre de control
+//   devoluciones → gente de Planet o de "Solo secciones" con el permiso de Devoluciones
 //   recorridos → quien tenga Colectas o Torre de control (recorridos GPS de los choferes)
 
 import { depositoDia, marcarEntro, marcarSalio, borrarDescarga, claveTele, datosTele } from './colectas_deposito.js';
 import { ok, err, authErr } from './http.js';
-import { login, logout, usuarioDeSesion, esPlanet, esAdmin, tieneCobros, tieneColectas, tieneTorre, soloUnModulo, soloCobros, soloColectas, soloSecciones, soloChofer } from './auth.js';
+import { login, logout, usuarioDeSesion, esPlanet, esAdmin, tieneCobros, tieneColectas, tieneTorre, tieneDevoluciones, soloUnModulo, soloCobros, soloColectas, soloSecciones, soloChofer } from './auth.js';
 import { listarConsultas, ultimoCambio, nuevaConsulta, responder, cambiarEstado } from './consultas.js';
 import { metricas } from './metricas.js';
 import { listarNotas, guardarNota, borrarNota } from './notas.js';
@@ -30,9 +31,10 @@ import {
   confirmarColecta, guardarRuta, ubicarPunto,
 } from './colectas.js';
 import { traerDeLightdata } from './colectas_lightdata.js';
-import { lightdataColectas, ubicacionesLightdata } from './lightdata.js';
+import { lightdataColectas, ubicacionesLightdata, envioParaDevolucion } from './lightdata.js';
 import { datosTorre, asignarTorre, alertaTorre, actualizarTorre, turnoTorre } from './torre.js';
 import { reporteTorre, colaReportes, marcarReporte, telefonoTorre, telefonosHoy, telefonosLista } from './torre_reporte.js';
+import { listaDevoluciones, escanearDevolucion, reintentarDevolucion, guardarDevolucion, quitarDevolucion } from './devoluciones.js';
 import { recibirPuntos, recorrido } from './gps.js';
 import { cargarNovedad, colaNovedades, marcarNovedad } from './torre_novedades.js';
 import { miDia, marcar, guardarUbicacion, crearAcceso, quitarAcceso, accesosDeChoferes, avisarCambio, mapaChoferes } from './colectas_chofer.js';
@@ -46,7 +48,7 @@ async function paquete(db, me, p) {
 }
 
 function datosUsuario(u) {
-  return { usuario: u.usuario, nombre: u.nombre, team: u.team, cliente: u.cliente, role: u.role, cobros: tieneCobros(u), colectas: tieneColectas(u), torre: tieneTorre(u), chofer: soloChofer(u) };
+  return { usuario: u.usuario, nombre: u.nombre, team: u.team, cliente: u.cliente, role: u.role, cobros: tieneCobros(u), colectas: tieneColectas(u), torre: tieneTorre(u), devoluciones: tieneDevoluciones(u), chofer: soloChofer(u) };
 }
 
 const ACCIONES = {
@@ -201,6 +203,13 @@ const ACCIONES = {
   torre_novedades_cola: { acceso: 'torre', fn: ({ db }) => colaNovedades(db) },
   torre_novedad_marcar: { acceso: 'torre', fn: ({ db, p }) => marcarNovedad(db, p) },
 
+  // Devoluciones al cliente: Lightdata se consulta solo al escanear o reintentar
+  dev_dia: { acceso: 'devoluciones', fn: ({ db, p }) => listaDevoluciones(db, p) },
+  dev_escanear: { acceso: 'devoluciones', fn: ({ db, env, me, p }) => escanearDevolucion(db, me, p, (leido, cliente) => envioParaDevolucion(env, leido, cliente)) },
+  dev_reintentar: { acceso: 'devoluciones', fn: ({ db, env, p }) => reintentarDevolucion(db, p, (leido, cliente) => envioParaDevolucion(env, leido, cliente)) },
+  dev_guardar: { acceso: 'devoluciones', fn: ({ db, p }) => guardarDevolucion(db, p) },
+  dev_quitar: { acceso: 'devoluciones', fn: ({ db, p }) => quitarDevolucion(db, p) },
+
   metricas: { acceso: 'admin', fn: ({ db, p }) => metricas(db, p) },
   usuarios: { acceso: 'admin', fn: ({ db }) => listarUsuarios(db) },
   crear_usuario: { acceso: 'admin', fn: ({ db, p }) => crearUsuario(db, p) },
@@ -219,6 +228,7 @@ const PERMITIDO = {
   cobros: tieneCobros,
   colectas: tieneColectas,
   torre: tieneTorre,
+  devoluciones: tieneDevoluciones,
   recorridos: (u) => tieneColectas(u) || tieneTorre(u),
   chofer: soloChofer,
   avisos: (u) => !soloCobros(u) && !soloColectas(u) && !soloSecciones(u),   // clientes, Planet y choferes
