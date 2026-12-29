@@ -138,7 +138,11 @@ async function cobListar(primera) {
   const conservar = cobPendientes.filter(c => cobQuedanAca.dids.has(c.did) && !llegaron.has(c.did));
   cobPendientes = [...(res.pendientes || []), ...quedan, ...conservar];
   cobCobradosDespues = (res.cobradosDespues || []).filter(c => !cobQuedanAca.dids.has(c.did));
-  cobClientes = res.clientes || [];
+  Object.assign(cobNombres, res.nombres);
+  // Los que ya no trabajan con contrareembolso, solo si tienen algo para ver en estas fechas
+  const conAlgo = new Set([...cobDatos, ...cobPendientes, ...cobCobradosDespues].map(c => c.cliente));
+  cobClientes = (res.clientes || []).filter(c => !(res.inactivos || []).includes(c) || conAlgo.has(c));
+  if (cobCliente !== 'Todos' && !cobClientes.includes(cobCliente)) cobCliente = 'Todos';
   pintarCobros();
 }
 
@@ -149,12 +153,13 @@ async function cobTraer() {
   const desde = cobDesde, hasta = cobHasta;
   const btn = $('cob-traer');
   btn.classList.add('spinning');
-  let nuevos = 0, error = '';
+  let nuevos = 0, error = '', avisos = [];
   cobEstado('Buscando entregas nuevas en Lightdata…');
   for (let vuelta = 0; vuelta < COB_MAX_TANDAS; vuelta++) {
     const res = await api({ action: 'cobros_traer', desde, hasta, seguir: vuelta > 0 });
     if (!res.ok) { error = res.error || 'No se pudo leer Lightdata'; break; }
     nuevos += res.guardados;
+    avisos = avisos.concat(res.avisos || []);
     if (res.faltan) cobEstado(`Trayendo de Lightdata… ${nuevos} nuevos, faltan ${res.faltan}`);
     if (!res.faltan || !res.guardados) break;          // terminó (o Lightdata no contesta)
   }
@@ -163,6 +168,7 @@ async function cobTraer() {
   if (error) { cobEstado('⚠ ' + error, true); return; }
   cobUltimoTraer[desde + '|' + hasta] = Date.now();
   cobEstado(`Actualizado con Lightdata ${ahoraTexto().slice(-5)}${nuevos ? ` · ${cobPlural(nuevos, 'nuevo')}` : ''}`);
+  if (avisos.length) cobEstado('⚠ ' + avisos.join(' '), true);
   if (desde === cobDesde && hasta === cobHasta) await cobListar(false);
 }
 
@@ -186,13 +192,13 @@ function cobFiltrar(lista, cliente = cobCliente, conBusqueda = true) {
   return lista.filter(c => (cliente === 'Todos' || c.cliente === cliente)
     && (!q || normalizar([c.tracking, c.direccion, c.destinatario, c.chofer].join(' ')).includes(q)));
 }
-// Cómo se muestra cada cliente. "Tienda Directa.ar" ahora se llama ALAMIA: por adentro
-// sigue con el nombre de siempre (así no se pierden cobros, tarifas ni rendiciones).
-const COB_NOMBRE_VISIBLE = { 'Tienda Directa.ar': 'ALAMIA' };
-const cobNombre = cliente => COB_NOMBRE_VISIBLE[cliente] || cliente;
+// Cómo se muestra cada cliente: el nombre de su ficha. Por adentro sigue con el de
+// siempre (así no se pierden cobros, tarifas ni rendiciones si cambia de nombre).
+let cobNombres = {};
+const cobNombre = cliente => cobNombres[cliente] || cliente;
 // Color de la etiqueta: el de siempre sale del nombre; ALAMIA va en naranja para no confundirse con HAPPE
 const COB_TONO = { 'Tienda Directa.ar': 28 };
-const cobTono = cliente => COB_TONO[cliente] ?? tonoCliente(cobNombre(cliente));
+const cobTono = cliente => COB_TONO[cliente] ?? tonoCliente(cliente);
 // Sin el ".ar" del final (para botones y nombres de archivo)
 const cobNombreCorto = cliente => String(cobNombre(cliente)).replace(/\.(com\.)?ar$/i, '').trim();
 const cobVisibles = () => cobFiltrar(cobDatos);

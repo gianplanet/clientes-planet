@@ -20,7 +20,10 @@ async function renAbrir() {
     const t = await api({ action: 'cob_tarifas' });
     if (!t.ok) return renEstado(t.error || 'No se pudieron leer las tarifas', true);
     renTarifas = t;
-    $('ren-cliente').innerHTML = t.clientes.map(c => `<option value="${esc(c)}">${esc(cobNombre(c))}</option>`).join('');
+    Object.assign(cobNombres, t.nombres);
+    const elegido = $('ren-cliente').value;
+    $('ren-cliente').innerHTML = t.clientes.map(c => `<option value="${esc(c)}">${esc(cobNombre(c))}${(t.inactivos || []).includes(c) ? ' (inactivo)' : ''}</option>`).join('');
+    if (t.clientes.includes(elegido)) $('ren-cliente').value = elegido;
   }
   if (!$('ren-desde').value) return renAtajo('ayer');
   renCargar();
@@ -110,6 +113,10 @@ function renPintar() {
       ${r.sinTarifa.map(z => `<div class="ren-zona">${esc(z.zona || 'Sin zona en Lightdata')} · ${cobPlural(z.n, 'envío')}
         ${z.zona ? `<select onchange="renGuardarZona(${jsArg(z.zona)}, this.value)"><option value="">Elegir…</option>
           ${Object.entries(REN_NIVELES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select>` : ''}</div>`).join('')}</div>`;
+  }
+  if (!hecha && r.sinPrecio && r.sinPrecio.length) {
+    html += `<div class="ren-aviso alerta"><b>Faltan las tarifas de ${esc(cobNombre(r.cliente))}</b> (${esc(r.sinPrecio.map(n => REN_NIVELES[n]).join(', '))}):
+      los envíos figuran en $0. ${sesion.role === 'admin' ? 'Cargalas en “Tarifas” antes de rendir.' : 'Las carga un administrador en “Tarifas”.'}</div>`;
   }
   const a = r.antes;
   if (!hecha && a && (a.envios || a.visitas)) {
@@ -295,7 +302,7 @@ const GUIA_COBROS = [
   { antes: () => cobVista('cobros'), el: () => document.querySelector('#cob-v-cobros .cob-fechas'), titulo: 'Las fechas',
     texto: 'Se elige el día de ENTREGA. La plata de las entregas de un día se cobra al día siguiente: si hoy cobrás, elegí “Ayer”. La línea de abajo te lo recuerda.' },
   { antes: () => cobVista('cobros'), el: () => $('cob-traer'), titulo: 'Buscar en Lightdata',
-    texto: 'Trae las entregas nuevas. Solo entran las Entregado y Entregado 2ª visita de HAPPE, ALAMIA y BigOutlet.' },
+    texto: 'Trae las entregas nuevas. Solo entran las Entregado y Entregado 2ª visita de los clientes con contrareembolso (se tildan en su ficha, en Comercial).' },
   { antes: () => cobVista('cobros'), el: () => $('cob-resumen'), titulo: 'Resumen',
     texto: 'Efectivo, transferencias, lo que se debe y lo que falta marcar en esas fechas.' },
   { antes: () => cobVista('cobros'), el: () => document.querySelector('#cob-contenido .cob-chofer') || $('cob-contenido'), titulo: 'Cada chofer',

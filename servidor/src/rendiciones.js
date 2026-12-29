@@ -13,7 +13,7 @@
 
 import { ok, err } from './http.js';
 import { texto, idValido, esVerdadero } from './util.js';
-import { CLIENTES_COBRO, rango, diaValido, sumarDias, diaDeFechaAR, deTodosSusNombres } from './cobros.js';
+import { clientesCobro, clienteCobro, paraPantalla, rango, diaValido, sumarDias, diaDeFechaAR, deTodosSusNombres } from './cobros.js';
 import { entregadosDe, noEntregadosDe, visitaDe, cookieLightdata, textoEstado } from './lightdata.js';
 import { esAdmin } from './auth.js';
 
@@ -36,8 +36,6 @@ const SQL_VISITA = "v.dia <> '' AND NOT EXISTS (SELECT 1 FROM cobros c WHERE c.d
 // Lightdata manda la zona con el sufijo de nivel ("SUR 7 - Z5"): la tabla cob_zonas la tiene sin él ("sur 7")
 export const claveZona = (z) => String(z || '').split(' - ')[0].trim().toLowerCase();
 
-const clienteValido = (v) => CLIENTES_COBRO.find((c) => c === String(v || '')) || '';
-
 // Cuánto entró de cada forma
 function pagos(c) {
   if (c.forma === 'efectivo') return { ef: c.monto, tr: 0 };
@@ -59,10 +57,11 @@ async function tablas(db, cliente) {
 // A cada envío (entregado o visita) su nivel y su precio, y los totales
 function armar(items, visitas, { zonas, precios }) {
   const t = { envios: 0, entregados: 0, visitas: 0, efectivo: 0, transferencia: 0, transferencia_cliente: 0, costo: 0, costo_visitas: 0, neto: 0 };
-  const sinTarifa = new Map();
+  const sinTarifa = new Map(), sinPrecio = new Set();
   const tarifa = (c, cobra) => {
     c.nivel = zonas.get(claveZona(c.zona)) || '';
     c.precio = cobra && c.nivel ? Math.round(precios.get(c.nivel) || 0) : 0;
+    if (cobra && c.nivel && !precios.has(c.nivel)) sinPrecio.add(c.nivel);   // cliente nuevo sin tarifas
     if (cobra && !c.nivel) sinTarifa.set(c.zona || '', (sinTarifa.get(c.zona || '') || 0) + 1);
   };
   for (const c of items) {
@@ -80,15 +79,15 @@ function armar(items, visitas, { zonas, precios }) {
     t.costo += v.precio; t.costo_visitas += v.precio;
   }
   t.neto = t.efectivo + t.transferencia - t.costo;
-  return { totales: t, sinTarifa: [...sinTarifa].map(([zona, n]) => ({ zona, n })) };
+  return { totales: t, sinTarifa: [...sinTarifa].map(([zona, n]) => ({ zona, n })), sinPrecio: [...sinPrecio] };
 }
 
 // Completa desde Lightdata la zona de los entregados que no la tienen
-async function completarZonas(db, env, cliente, items) {
+async function completarZonas(db, env, ficha, items) {
   const faltan = items.filter((c) => !c.zona);
   if (!faltan.length || !env.LIGHTDATA_USUARIO) return;
   const dias = faltan.map((c) => c.dia).sort();
-  const res = await deTodosSusNombres(entregadosDe, env, cliente, sumarDias(dias[0], -VENTANA_DIAS), dias[dias.length - 1]).catch(() => null);
+  const res = await deTodosSusNombres(entregadosDe, env, ficha, sumarDias(dias[0], -VENTANA_DIAS), dias[dias.length - 1]).catch(() => null);
   if (!res || res.error) return;
   const zonaDe = new Map(res.rows.map((r) => [Number(r.did), texto(r.zona, 40)]));
   const ops = [];
@@ -104,7 +103,8 @@ async function completarZonas(db, env, cliente, items) {
 // falten, el detalle para ver si hubo visita. De a tandas, como traerCobros:
 // la pantalla vuelve a pedir mientras falten.
 export async function traerVisitas(db, env, p) {
-  const cliente = clienteValido(p.cliente);
+  const ficha = await clienteCobro(db, p.cliente);
+  const cliente = ficha ? ficha.clave : '';
   if (!cliente) return err('Elegí el cliente');
   const r = rango(p);
   if (r.error) return err(r.error);
@@ -115,7 +115,7 @@ export async function traerVisitas(db, env, p) {
   let lista = esVerdadero(p.seguir) && kv ? await kv.get(clave, 'json') : null;
   if (!Array.isArray(lista)) {
     // Por fecha de asignación dentro de las fechas elegidas (un día más por lo que se visita de madrugada)
-    const res = await deTodosSusNombres(noEntregadosDe, env, cliente, r.desde, sumarDias(r.hasta, 1));
+    const res = await deTodosSusNombres(noEntregadosDe, env, ficha, r.desde, sumarDias(r.hasta, 1));
     if (res.error) return err('No se pudo leer Lightdata. Probá de nuevo en un rato.');
     const filas = res.rows.filter((row) => idValido(row.did)).map((row) => ({
       did: Number(row.did), tracking: texto(row.tracking, 60), zona: texto(row.zona, 40), estado: Number(row.estado_envio),
@@ -177,11 +177,12 @@ export async function verRendicion(db, env, p) {
     return ok({ rendicion: r, items: items.results, visitas: visitas.results, totales: { ...totales, costo: r.costo, neto: r.neto }, sinTarifa, sinCobrar: [] });
   }
 
-  const cliente = clienteValido(p.cliente);
+  const ficha = await clienteCobro(db, p.cliente);
+  const cliente = ficha ? ficha.clave : '';
   if (!cliente) return err('Elegí el cliente');
   const r = rango(p);
   if (r.error) return err(r.error);
-  const desdeCorte = diaValido(env.COBROS_DESDE) || '2000-01-01';
+  const desdeCorte = [diaValido(env.COBROS_DESDE) || '2000-01-01', ficha.desde].sort().pop();   // lo de antes de sumarse no cuenta
   const [enRango, tarde, sinCobrar, visitas] = await db.batch([
     db.prepare(`SELECT ${COLUMNAS} FROM cobros c WHERE c.cliente = ? AND c.dia BETWEEN ? AND ? AND c.rendicion_id = 0 AND ${SQL_PAGADO}
                 ORDER BY c.dia, c.entregado`).bind(cliente, r.desde, r.hasta),
@@ -203,12 +204,12 @@ export async function verRendicion(db, env, p) {
     antes.efectivo += ef; antes.transferencia += c.forma === 'transferencia' ? c.monto : c.forma === 'mixto' ? c.pago_transferencia : 0;
   }
   antes.desde = [...tarde.results, ...visAntes].map((x) => x.dia).sort()[0] || '';
-  await completarZonas(db, env, cliente, items);
-  const { totales, sinTarifa } = armar(items, vis, await tablas(db, cliente));
+  await completarZonas(db, env, ficha, items);
+  const { totales, sinTarifa, sinPrecio } = armar(items, vis, await tablas(db, cliente));
   const anteriores = await db.prepare(`SELECT r.*, COALESCE(u.nombre, r.hecha_por) AS hecha_nombre FROM cob_rendiciones r
       LEFT JOIN usuarios u ON lower(u.usuario) = lower(r.hecha_por) WHERE r.cliente = ? ORDER BY r.id DESC LIMIT 20`).bind(cliente).all();
   return ok({
-    cliente, desde: r.desde, hasta: r.hasta, items, visitas: vis, totales, sinTarifa, antes,
+    cliente, desde: r.desde, hasta: r.hasta, items, visitas: vis, totales, sinTarifa, sinPrecio, antes,
     sinCobrar: sinCobrar.results.map((c) => ({ did: c.did, tracking: c.tracking, chofer: c.chofer, dia: c.dia, monto: c.monto, forma: c.forma })),
     anteriores: anteriores.results,
   });
@@ -230,7 +231,8 @@ async function buscarEnPartes(db, dids, sql, extra) {
 }
 
 export async function marcarRendicion(db, env, me, p) {
-  const cliente = clienteValido(p.cliente);
+  const ficha = await clienteCobro(db, p.cliente);
+  const cliente = ficha ? ficha.clave : '';
   if (!cliente) return err('Elegí el cliente');
   const r = rango(p);
   if (r.error) return err(r.error);
@@ -241,8 +243,9 @@ export async function marcarRendicion(db, env, me, p) {
   const items = await buscarEnPartes(db, dids, `SELECT ${COLUMNAS} FROM cobros c WHERE c.did IN (?) AND c.cliente = ? AND c.rendicion_id = 0 AND ${SQL_PAGADO}`, [cliente]);
   const visitas = await buscarEnPartes(db, vdids, `SELECT ${COLUMNAS_VISITA} FROM cob_visitas v WHERE v.did IN (?) AND v.cliente = ? AND v.rendicion_id = 0 AND ${SQL_VISITA}`, [cliente]);
   if (items.length !== dids.length || visitas.length !== vdids.length) return err('Algunos envíos cambiaron mientras tanto. Actualizá la rendición y volvé a intentar.');
-  const { totales, sinTarifa } = armar(items, visitas, await tablas(db, cliente));
+  const { totales, sinTarifa, sinPrecio } = armar(items, visitas, await tablas(db, cliente));
   if (sinTarifa.length) return err(`Hay envíos sin tarifa (zona ${sinTarifa.map((z) => z.zona || 'sin zona').join(', ')}). Asignales un nivel antes de rendir.`);
+  if (sinPrecio.length) return err(`Falta cargar las tarifas de ${ficha.nombre} antes de rendir`);
 
   const res = await db.prepare(`INSERT INTO cob_rendiciones (cliente, desde, hasta, envios, efectivo, transferencia, transferencia_cliente, costo, neto, hecha_por, hecha_en)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -307,12 +310,13 @@ export async function listarTarifas(db) {
     db.prepare('SELECT cliente, nivel, precio FROM cob_tarifas ORDER BY cliente, nivel'),
     db.prepare('SELECT zona, nivel FROM cob_zonas ORDER BY zona'),
   ]);
-  return ok({ clientes: CLIENTES_COBRO, tarifas: t.results, zonas: z.results });
+  return ok({ ...paraPantalla(await clientesCobro(db)), tarifas: t.results, zonas: z.results });
 }
 
 export async function guardarTarifa(db, me, p) {
   if (!esAdmin(me)) return err('Solo un administrador puede cambiar tarifas');
-  const cliente = clienteValido(p.cliente);
+  const ficha = await clienteCobro(db, p.cliente);
+  const cliente = ficha ? ficha.clave : '';
   const nivel = NIVELES.includes(p.nivel) ? p.nivel : '';
   const precio = Number(String(p.precio ?? '').replace(',', '.'));
   if (!cliente || !nivel) return err('Faltan datos');

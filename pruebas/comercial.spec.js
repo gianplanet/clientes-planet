@@ -52,3 +52,34 @@ test('solo Comercial: carga un cliente con dos contactos y un lugar, y lo ven Co
   await expect(admin.locator(`#pnq-cliente option[value="${empresa}"]`)).toHaveCount(0);
   expect(admin.errores.concat(page.errores)).toEqual([]);
 });
+
+test('la casilla de la ficha suma el cliente a Contrareembolso y a Rendiciones, y al destildarla sale', async ({ browser }) => {
+  const admin = await ventana(browser);
+  await entrar(admin, 'ana.planet');
+  await apiDe(admin, { action: 'editar_usuario', usuario: 'ana.planet', cobros: true });
+  await admin.reload();
+  const empresa = ref('COBRO');
+  await admin.evaluate(() => irA('planet-clientes'));
+  await admin.click('#com-vista-lista .btn-send');
+  await admin.fill('#cf-nombre', empresa);
+  await admin.check('#cf-contrareembolso');
+  await admin.click('#cf-guardar');
+  await expect(admin.locator('.com-fila', { hasText: empresa })).toBeVisible();
+
+  await admin.evaluate(() => irA('planet-cobros'));
+  await expect(admin.locator('#cob-clientes .client-chip', { hasText: empresa })).toBeVisible();
+  await expect(admin.locator('#cob-clientes .client-chip', { hasText: 'GETBOX' })).toHaveCount(0);   // sin tildar, no aparece
+  await admin.evaluate(() => cobVista('rend'));
+  await expect(admin.locator('#ren-cliente option', { hasText: empresa })).toHaveCount(1);
+  if (process.env.SALIDA) await admin.screenshot({ path: process.env.SALIDA + '/8-cobros.png' });
+
+  await admin.evaluate(() => irA('planet-clientes'));
+  await admin.locator('.com-fila', { hasText: empresa }).click();
+  await admin.uncheck('#cf-contrareembolso');
+  await admin.click('#cf-guardar');
+  await expect(admin.locator('.com-fila', { hasText: empresa })).toBeVisible();
+  await admin.evaluate(() => { cobVista('cobros'); irA('planet-cobros'); });
+  await expect(admin.locator('#cob-clientes .client-chip', { hasText: empresa })).toHaveCount(0);
+  await apiDe(admin, { action: 'editar_usuario', usuario: 'ana.planet', cobros: false });
+  expect(admin.errores).toEqual([]);
+});

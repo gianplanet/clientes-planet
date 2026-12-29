@@ -4,7 +4,7 @@
 
 import { ok, err } from './http.js';
 import { ahoraAR, texto, idValido, esVerdadero } from './util.js';
-import { hora, dias, ajustarDiasArmados } from './colectas.js';
+import { hora, dias, hoyAR, ajustarDiasArmados } from './colectas.js';
 import { normalizar, nombresLightdata } from './colectas_lightdata.js';
 
 export const LLEGADAS = ['colecta', 'traen', 'moovex', 'working', 'externa', 'sin'];
@@ -52,6 +52,17 @@ export async function guardarFicha(db, me, p) {
   if (c.nombre.includes(',')) return err('El nombre no puede llevar comas');
   const otro = await nombreRepetido(db, c.nombre, id);
   if (otro) return err(`Ya existe un cliente con ese nombre: ${otro.nombre}`);
+
+  // Contrareembolso: la primera vez que se tilda queda fija la clave de sus cobros. Si después
+  // cambia de nombre, el anterior se sigue buscando en Lightdata
+  if (c.contrareembolso && !antes?.cobro_clave) {
+    const usada = await db.prepare('SELECT nombre FROM clientes WHERE lower(cobro_clave) = lower(?)').bind(c.nombre).first();
+    if (usada) return err(`Contrareembolso ya usa ese nombre para ${usada.nombre}`);
+    c.cobro_clave = c.nombre;
+    c.cobro_desde = hoyAR();
+  } else if (antes?.cobro_clave && normalizar(antes.nombre) !== normalizar(c.nombre)) {
+    c.cobro_nombres = [...new Set([...antes.cobro_nombres.split(','), antes.nombre].map((n) => n.trim()).filter(Boolean))].slice(-3).join(',');
+  }
 
   const contactos = lista(p.contactos).slice(0, MAX_CONTACTOS).map((x) => ({
     nombre: texto(x?.nombre, 100), telefono: texto(x?.telefono, 60), email: texto(x?.email, 150), para: texto(x?.para, 40),

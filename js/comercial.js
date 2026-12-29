@@ -110,7 +110,7 @@ function comPintarFicha() {
       <div id="cf-lugares"></div>
 
       <h4>Otros datos</h4>
-      <label class="check-fila"><input type="checkbox" id="cf-contrareembolso"${Number(c.contrareembolso) ? ' checked' : ''}> Trabaja con <b>contrareembolso</b></label>
+      <label class="check-fila"><input type="checkbox" id="cf-contrareembolso"${Number(c.contrareembolso) ? ' checked' : ''}> Trabaja con <b>contrareembolso</b> <span class="field-hint">(sus entregas aparecen en Contrareembolso; las tarifas se cargan ahí, en Rendiciones)</span></label>
       <div class="field"><label>Notas</label><input type="text" id="cf-notas" maxlength="1000" value="${esc(c.notas)}"></div>
 
       <div class="admin-botones">
@@ -211,6 +211,7 @@ async function comGuardar(btn) {
 
 // La lista de acá y la que usan Consultas y Usuarios
 async function comActualizarTodo(consultasTambien) {
+  renTarifas = null;   // Rendiciones vuelve a pedir sus clientes
   await cargarClientes();
   if (!esPlanet()) return;
   _clientesCargados = false;

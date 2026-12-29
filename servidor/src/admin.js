@@ -154,6 +154,11 @@ export async function editarCliente(db, p) {
 export async function eliminarCliente(db, p) {
   const id = idValido(p.id);
   if (!id) return err('Falta id del cliente');
+  // Con plata de por medio no se borra: quedarían cobros y rendiciones sin dueño
+  const conCobros = await db.prepare(`SELECT 1 FROM clientes k WHERE k.id = ? AND k.cobro_clave <> '' AND (
+      EXISTS (SELECT 1 FROM cobros c WHERE c.cliente = k.cobro_clave) OR EXISTS (SELECT 1 FROM cob_visitas v WHERE v.cliente = k.cobro_clave)
+      OR EXISTS (SELECT 1 FROM cob_rendiciones r WHERE r.cliente = k.cobro_clave))`).bind(id).first();
+  if (conCobros) return err('Tiene movimientos de Contrareembolso: pasalo a Inactivo en vez de eliminarlo');
   const [res] = await db.batch([
     db.prepare('DELETE FROM clientes WHERE id = ?').bind(id),
     db.prepare('DELETE FROM cliente_contactos WHERE cliente_id = ?').bind(id),

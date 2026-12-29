@@ -11,21 +11,52 @@ import { ok, err } from './http.js';
 import { texto, idValido, esVerdadero, DIA_MS } from './util.js';
 import { entregadosDe, datosDeCobro, cookieLightdata } from './lightdata.js';
 import { subirImagen } from './imagenes.js';
+import { normalizar } from './colectas_lightdata.js';
 
-// Clientes con cobro, tal cual se llaman en Lightdata
-export const CLIENTES_COBRO = ['HAPPE', 'Tienda Directa.ar', 'BigOutlet'];
-// Si un cliente cambia de nombre en Lightdata, acá se suma el nombre nuevo: en
-// el portal sigue con el de siempre (cobros, tarifas y rendiciones no se pierden)
-// y se busca en Lightdata con todos sus nombres.
-const NOMBRES_LIGHTDATA = { 'Tienda Directa.ar': ['Tienda Directa.ar', 'ALAMIA'] };
+// Clientes con cobro: los que tienen tildado "Trabaja con contrareembolso" en su ficha
+// (módulo Comercial). `clave` es el nombre con el que están guardados sus cobros, tarifas
+// y rendiciones, y no cambia aunque se renombre el cliente; `nombre` es el que se muestra.
+// Los destildados o inactivos no traen entregas nuevas, pero siguen apareciendo si
+// tienen historial.
+export async function clientesCobro(db) {
+  const { results } = await db.prepare(`SELECT nombre, cobro_clave AS clave, cobro_nombres, cobro_desde AS desde,
+      (contrareembolso = 1 AND estado = 'activo') AS activo FROM clientes
+    WHERE cobro_clave <> '' AND ((contrareembolso = 1 AND estado = 'activo')
+      OR EXISTS (SELECT 1 FROM cobros c WHERE c.cliente = cobro_clave) OR EXISTS (SELECT 1 FROM cob_rendiciones r WHERE r.cliente = cobro_clave))
+    ORDER BY activo DESC, nombre`).all();
+  return results.map(({ cobro_nombres, ...c }) => {
+    // Con todos los nombres que tuvo; los que solo cambian en mayúsculas o signos se buscan una vez
+    const nombres = new Map([c.nombre, c.clave, ...cobro_nombres.split(',')].filter((n) => normalizar(n)).reverse().map((n) => [normalizar(n), n.trim()]));
+    return { ...c, activo: !!c.activo, nombres: [...nombres.values()] };
+  });
+}
+export const clienteCobro = async (db, clave) => (await clientesCobro(db)).find((c) => c.clave === String(clave || '')) || null;
+// Para las pantallas: las claves, cómo se muestra cada una y cuáles ya no trabajan
+export const paraPantalla = (lista) => ({
+  clientes: lista.map((c) => c.clave),
+  nombres: Object.fromEntries(lista.map((c) => [c.clave, c.nombre])),
+  inactivos: lista.filter((c) => !c.activo).map((c) => c.clave),
+});
+
+// Lo de un cliente en Lightdata. El filtro del panel es "contiene" (NICA trae también a
+// quien la tenga en el medio): acá quedan solo las filas que se llaman igual.
+// `pedidos` son los que se gastaron; `aviso`, si hay parecidos pero ninguno igual.
 export async function deTodosSusNombres(listar, env, cliente, desde, hasta) {
-  const rows = [];
-  for (const nombre of NOMBRES_LIGHTDATA[cliente] || [cliente]) {
+  const rows = new Map(), parecidos = new Set();
+  const iguales = new Set(cliente.nombres.map(normalizar));
+  let pedidos = 0;
+  for (const nombre of cliente.nombres) {
     const res = await listar(env, nombre, desde, hasta);
     if (res.error) return res;
-    rows.push(...res.rows);
+    pedidos += Math.max(1, Math.ceil(res.rows.length / 500));
+    for (const row of res.rows) {
+      const suyo = !row.nombre_fantasia || iguales.has(normalizar(row.nombre_fantasia));
+      if (suyo) rows.set(String(row.did), row); else parecidos.add(String(row.nombre_fantasia).trim());
+    }
   }
-  return { rows };
+  const aviso = !rows.size && parecidos.size
+    ? `${cliente.nombre} no figura con ese nombre en Lightdata (hay: ${[...parecidos].slice(0, 3).join(', ')}). Corregilo en su ficha.` : '';
+  return { rows: [...rows.values()], pedidos, aviso };
 }
 // 'debe' = se revisó y quedó sin pagar (o el chofer no lo rindió): se arrastra a los días siguientes
 // 'mixto' = parte en efectivo y parte por transferencia (pago_efectivo + pago_transferencia);
@@ -36,6 +67,7 @@ const SQL_PENDIENTE = `(c.forma IN ('', 'debe') OR (c.forma = 'mixto' AND c.pago
 const ARRASTRE_POR_DEFECTO_DIAS = 31;   // si no está configurado COBROS_DESDE
 const VENTANA_DIAS = 30;          // un envío puede entregarse hasta un mes después de la venta
 const DETALLES_POR_TANDA = 40;    // + las páginas del listado y el login, por debajo de los 50 pedidos
+const PEDIDOS_MAX = 46;          // entre el listado y los detalles de una llamada
 const PENDIENTES_TTL_S = 600;     // lo que quedó por traer, entre una tanda y la siguiente
 const MAX_RANGO_DIAS = 62;
 
@@ -81,9 +113,11 @@ export async function listarCobros(db, env, p) {
             COALESCE(u.nombre, c.marcado_por) AS marcado_nombre
      FROM cobros c LEFT JOIN usuarios u ON lower(u.usuario) = lower(c.marcado_por)`;
   const orden = 'ORDER BY c.chofer, c.dia, c.entregado';
+  // Lo entregado antes de sumarse a Contrareembolso no se arrastra como deuda
+  const DESDE_ALTA = "NOT EXISTS (SELECT 1 FROM clientes k WHERE k.cobro_clave = c.cliente AND c.dia < k.cobro_desde)";
   const [rango_, pend, despues] = await db.batch([
     db.prepare(`SELECT ${columnas} WHERE c.dia BETWEEN ? AND ? ${orden}`).bind(r.desde, r.hasta),
-    db.prepare(`SELECT ${columnas} WHERE c.dia < ? AND c.dia >= ? AND ${SQL_PENDIENTE} ${orden}`)
+    db.prepare(`SELECT ${columnas} WHERE c.dia < ? AND c.dia >= ? AND ${SQL_PENDIENTE} AND ${DESDE_ALTA} ${orden}`)
       .bind(r.desde, arrastreDesde),
     // También desde el corte: lo de antes no aparece en ninguna parte
     db.prepare(`SELECT ${columnas} WHERE c.dia < ? AND c.dia >= ? AND c.forma IN ('efectivo', 'transferencia', 'mixto') AND NOT ${SQL_PENDIENTE}
@@ -92,7 +126,7 @@ export async function listarCobros(db, env, p) {
   ]);
   return ok({
     cobros: rango_.results, pendientes: pend.results, cobradosDespues: despues.results,
-    arrastreDesde, clientes: CLIENTES_COBRO,
+    arrastreDesde, ...paraPantalla(await clientesCobro(db)),
   });
 }
 
@@ -100,10 +134,14 @@ export async function listarCobros(db, env, p) {
 // Los entregados de los clientes con cobro que todavía no están guardados.
 // Devuelve [{ did, cliente, tracking, chofer }], o null si Lightdata no contestó.
 async function pendientesDeLightdata(db, env, r) {
-  const filas = [];
-  for (const cliente of CLIENTES_COBRO) {
-    const res = await deTodosSusNombres(entregadosDe, env, cliente, sumarDias(r.desde, -VENTANA_DIAS), r.hasta);
+  const filas = [], avisos = [];
+  let pedidos = 0;
+  for (const c of (await clientesCobro(db)).filter((x) => x.activo)) {
+    const cliente = c.clave;
+    const res = await deTodosSusNombres(entregadosDe, env, c, sumarDias(r.desde, -VENTANA_DIAS), r.hasta);
     if (res.error) return null;
+    pedidos += res.pedidos;
+    if (res.aviso) avisos.push(res.aviso);
     for (const row of res.rows) {
       if (idValido(row.did)) filas.push({ did: Number(row.did), cliente, tracking: texto(row.tracking, 60), chofer: texto(row.namecadete, 150), zona: texto(row.zona, 40) });
     }
@@ -121,7 +159,7 @@ async function pendientesDeLightdata(db, env, r) {
   for (let i = 0; i < sinZona.length; i += 50) {
     await db.batch(sinZona.slice(i, i + 50).map((f) => db.prepare("UPDATE cobros SET zona = ? WHERE did = ? AND zona = ''").bind(f.zona, f.did)));
   }
-  return { pendientes: filas.filter((f) => !guardados.has(f.did)), revisados: filas.length };
+  return { pendientes: filas.filter((f) => !guardados.has(f.did)), revisados: filas.length, pedidos, avisos };
 }
 
 // Una tanda: guarda hasta DETALLES_POR_TANDA de los que faltan. Con `seguir`,
@@ -134,16 +172,18 @@ export async function traerCobros(db, env, p) {
   const clave = `cobros:pendientes:${r.desde}:${r.hasta}`;
 
   let lista = esVerdadero(p.seguir) && kv ? await kv.get(clave, 'json') : null;
-  let revisados = null;
+  let revisados = null, pedidos = 0, avisos = [];
   if (!Array.isArray(lista)) {
     const res = await pendientesDeLightdata(db, env, r);
     if (!res) return err('No se pudo leer Lightdata. Probá de nuevo en un rato.');
     lista = res.pendientes;
-    revisados = res.revisados;
+    ({ revisados, pedidos, avisos } = res);
   }
 
-  const tanda = lista.slice(0, DETALLES_POR_TANDA);
-  const resto = lista.slice(DETALLES_POR_TANDA);
+  // Con muchos clientes el listado gasta más pedidos: la primera tanda trae menos detalles
+  const cuantos = Math.max(5, Math.min(DETALLES_POR_TANDA, PEDIDOS_MAX - pedidos));
+  const tanda = lista.slice(0, cuantos);
+  const resto = lista.slice(cuantos);
   let cookie = await cookieLightdata(env, false);
   let datos = await Promise.all(tanda.map((f) => datosDeCobro(cookie, f.did)));
   if (tanda.length && datos.every((d) => !d)) {      // ninguno contestó: seguro venció la sesión
@@ -175,7 +215,7 @@ export async function traerCobros(db, env, p) {
     guardados: ops.length,
     sinDatos: tanda.length - ops.length,   // Lightdata no contestó: se reintentan en la próxima carga
     faltan: resto.length,
-    revisados,
+    revisados, avisos,
   });
 }
 

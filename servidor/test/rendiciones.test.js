@@ -1,11 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { crearUsuario, entrar, escenario, db } from './ayuda.js';
 import { primeraVisita } from '../src/lightdata.js';
+import { clientesCobro, deTodosSusNombres } from '../src/cobros.js';
 
 // Planet con permiso de Cobros (admin y común) y un usuario "solo Cobros"
 async function conCobros() {
   const esc = await escenario();
   await db.prepare("UPDATE usuarios SET cobros = 1 WHERE usuario IN ('ana.planet', 'beto.planet')").run();
+  await db.prepare(`INSERT INTO clientes (nombre, contrareembolso, cobro_clave) VALUES ('HAPPE', 1, 'HAPPE'), ('ALAMIA', 1, 'Tienda Directa.ar'), ('BIGOUTLET', 1, 'BigOutlet')`).run();
   await crearUsuario('caro.cobros', { team: 'cobros', nombre: 'Caro' });
   await db.prepare("UPDATE usuarios SET cliente = '-' WHERE usuario = 'caro.cobros'").run();
   esc.cobros = await entrar('caro.cobros');
@@ -195,5 +197,63 @@ describe('rendiciones', () => {
     await cobros({ action: 'cobro_comprobante', did: tr, ...foto });
     await cobros({ action: 'rendicion_marcar', cliente: 'HAPPE', desde: '2026-12-01', hasta: '2026-12-07', dids: [efe, tr] });
     expect(await cobros({ action: 'cobro_comprobante', did: tr, ...foto })).toMatchObject({ ok: false });
+  });
+});
+
+describe('clientes de Contrareembolso desde la ficha', () => {
+  const ficha = (extra) => ({ action: 'com_guardar', nombre: 'BAZAR NUEVO', estado: 'activo', contrareembolso: true, ...extra });
+  const dia = (n = 0) => new Date(Date.now() - 3 * 3600000 + n * 864e5).toISOString().slice(0, 10);
+
+  it('solo aparecen los tildados; los de siempre conservan su clave y muestran el nombre de la ficha', async () => {
+    const { admin, cobros } = await conCobros();
+    await admin(ficha({ nombre: 'SIN COBRO', contrareembolso: false }));
+    const { id } = await admin(ficha());
+    let t = await cobros({ action: 'cob_tarifas' });
+    expect(t.clientes.sort()).toEqual(['BAZAR NUEVO', 'BigOutlet', 'HAPPE', 'Tienda Directa.ar']);
+    expect(t.nombres['Tienda Directa.ar']).toBe('ALAMIA');
+    // Se destilda sin haber cobrado nada: desaparece
+    await admin(ficha({ id, contrareembolso: false }));
+    t = await cobros({ action: 'cob_tarifas' });
+    expect(t.clientes).not.toContain('BAZAR NUEVO');
+  });
+
+  it('inactivo o con otro nombre: no pierde sus cobros, y no se puede eliminar', async () => {
+    const { admin, cobros } = await conCobros();
+    const { id } = await admin(ficha());
+    await envio({ cliente: 'BAZAR NUEVO', dia: dia() });
+    await admin(ficha({ id, nombre: 'BAZAR RENOMBRADO', estado: 'inactivo' }));
+    const t = await cobros({ action: 'cob_tarifas' });
+    expect(t.nombres['BAZAR NUEVO']).toBe('BAZAR RENOMBRADO');
+    expect(t.inactivos).toEqual(['BAZAR NUEVO']);
+    expect((await pedir(cobros, { cliente: 'BAZAR NUEVO', desde: dia(), hasta: dia() })).items).toHaveLength(1);
+    const c = (await clientesCobro(db)).find((x) => x.clave === 'BAZAR NUEVO');
+    expect(c.nombres.sort()).toEqual(['BAZAR NUEVO', 'BAZAR RENOMBRADO']);
+    expect((await admin({ action: 'eliminar_cliente', id })).ok).toBe(false);
+  });
+
+  it('un cliente nuevo no rinde sin tarifas, y lo entregado antes de sumarse no es deuda', async () => {
+    const { admin, cobros } = await conCobros();
+    await admin(ficha());
+    const hoy = await envio({ cliente: 'BAZAR NUEVO', dia: dia() });
+    await envio({ cliente: 'BAZAR NUEVO', dia: dia(-3), forma: '' });
+    await envio({ cliente: 'HAPPE', dia: dia(-3), forma: '' });
+    const lista = await cobros({ action: 'cobros', desde: dia(), hasta: dia() });
+    expect(lista.pendientes.map((c) => c.cliente)).toEqual(['HAPPE']);
+    const rend = { cliente: 'BAZAR NUEVO', desde: dia(), hasta: dia() };
+    expect((await pedir(cobros, rend)).sinPrecio).toEqual(['mismo']);
+    const marcar = { action: 'rendicion_marcar', ...rend, dids: [hoy] };
+    expect((await cobros(marcar)).error).toMatch(/tarifas/);
+    await admin({ action: 'cob_tarifa_guardar', cliente: 'BAZAR NUEVO', nivel: 'mismo', precio: 1000 });
+    expect((await cobros(marcar)).totales.costo).toBe(1000);
+    await db.prepare("DELETE FROM cob_tarifas WHERE cliente = 'BAZAR NUEVO'").run();   // las tarifas no se borran entre pruebas
+  });
+
+  it('de Lightdata toma solo las filas que se llaman igual', async () => {
+    const listar = async (env, n) => ({ rows: n === 'NICA' ? [{ did: 1, nombre_fantasia: ' Nica' }, { did: 2, nombre_fantasia: 'PANIFICANICA' }] : [{ did: 1, nombre_fantasia: 'NICA' }] });
+    const r = await deTodosSusNombres(listar, {}, { nombre: 'NICA', nombres: ['NICA', 'NICA VIEJA'] });
+    expect(r.rows.map((x) => x.did)).toEqual([1]);
+    const otro = await deTodosSusNombres(async () => ({ rows: [{ did: 3, nombre_fantasia: 'NICA SRL' }] }), {}, { nombre: 'NICA', nombres: ['NICA'] });
+    expect(otro.rows).toEqual([]);
+    expect(otro.aviso).toContain('NICA SRL');
   });
 });
