@@ -65,7 +65,7 @@ function pintarUsuarios() {
 
   // Todas las empresas: las que tienen usuarios y las registradas que no tienen ninguno
   const empresas = [...new Set(deClientes.map(u => u.cliente || '-')
-    .concat(clientesRegistrados.map(c => c.nombre)))]
+    .concat(clientesRegistrados.filter(c => c.estado !== 'inactivo').map(c => c.nombre)))]
     .filter(n => n && n !== '-')
     .sort((a, b) => a.localeCompare(b, 'es'));
   _pocasEmpresas = empresas.length <= POCAS_EMPRESAS;

@@ -1114,23 +1114,35 @@ body {
 .fila-usuario.editando .admin-grid { margin-bottom: 10px; }
 
 /* Comercial: lista y ficha de clientes */
-.com-buscar { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 14px; }
-.com-buscar input { flex: 1; min-width: 200px; padding-left: 16px; }
-.com-buscar select, .com-sumar select, #cf-llegada, .com-contacto input, .com-contacto select {
+.com-buscar { position: relative; display: flex; gap: 8px; margin: 10px 0 8px; }
+.com-embudo { position: relative; flex: none; width: 44px; border: 1px solid var(--card-border); border-radius: var(--radius-sm); background: var(--card); color: var(--primary); cursor: pointer; display: grid; place-items: center; }
+.com-embudo:hover, .com-embudo.con-filtro { border-color: var(--primary); }
+.com-embudo > span { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--primary); color: #fff; font: 600 11px/18px var(--font); text-align: center; }
+.com-embudo > span[hidden], .com-filtro[hidden] { display: none; }
+.com-filtro { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; width: min(300px, 100%); padding: 14px 16px; background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); box-shadow: 0 12px 32px rgba(0, 0, 0, .16); }
+.com-filtro .check-fila { margin: 0; padding: 4px 0; }
+.com-filtro fieldset { border: 0; margin: 0 0 12px; padding: 0; }
+.com-filtro legend { padding: 0; margin-bottom: 4px; font-size: 11px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--primary); }
+.com-filtro-pie { display: flex; justify-content: space-between; }
+.com-elegidos { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+.com-buscar .search-input { flex: 1; min-width: 200px; padding-left: 16px; }
+.com-sumar select, #cf-llegada, .com-contacto input, .com-contacto select {
   font: 400 14px var(--font); color: var(--text); background: var(--card); border: 1px solid var(--card-border);
   border-radius: var(--radius-sm); padding: 9px 10px; min-width: 0;
 }
 .com-lista { background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); overflow: hidden; }
+.com-fila, .com-cabeza { display: grid; grid-template-columns: minmax(0, 1.3fr) 92px minmax(0, 2.6fr) minmax(0, 1.2fr); gap: 14px; align-items: center; }
+.com-cabeza { padding: 9px 16px; background: var(--surface); color: var(--primary); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.com-lugares { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 8px 14px; align-items: center; }
+.com-fila small { display: block; font-size: 12px; color: var(--text-muted); }
+.com-suave { color: var(--text-muted); }
+.com-corte, .com-dir, .com-dias, .com-cont { overflow-wrap: anywhere; }
 .com-fila {
-  display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, 1.2fr); gap: 12px; align-items: center;
   width: 100%; padding: 12px 16px; border: 0; border-top: 1px solid var(--card-border); background: none;
   font: 400 13px var(--font); color: var(--text-secondary); text-align: left; cursor: pointer;
 }
-.com-fila:first-child { border-top: 0; }
-.com-fila .etiqueta { justify-self: end; }
 .com-fila:hover { background: var(--primary-light); }
 .com-nombre { font-size: 14px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
-.com-dato { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .etiqueta.com-baja { background: var(--surface); color: var(--text-secondary); }
 .com-form { margin-top: 12px; }
 .com-form h3 { margin: 0 0 14px; font-size: 20px; font-weight: 400; color: var(--primary); }
@@ -1144,8 +1156,13 @@ body {
 .com-sumar select { flex: 1; max-width: 420px; }
 .com-eliminar { margin-right: auto; }
 @media (max-width: 700px) {
-  .com-fila { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
-  .com-fila .com-nombre { order: 1; } .com-fila .etiqueta { order: 2; } .com-fila .com-dato { order: 3; grid-column: 1 / -1; }
+  .com-cabeza { display: none; }
+  .com-lista .com-fila:nth-child(2) { border-top: 0; }
+  .com-fila { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; }
+  .com-fila .com-lugares, .com-fila .com-cont { grid-column: 1 / -1; }
+  .com-fila .com-corte:not(:has(.com-suave))::before { content: 'Corte '; color: var(--text-muted); }
+  .com-fila .com-lugares { grid-template-columns: minmax(0, 1fr) auto; }
+  .com-fila .com-corte:has(.com-suave), .com-fila .com-dias.com-suave { display: none; }
   .com-contacto { grid-template-columns: minmax(0, 1fr) auto; padding-bottom: 10px; border-bottom: 1px solid var(--card-border); }
   .com-contacto input { grid-column: 1 / -1; font-size: 16px; }
   .com-nuevo { flex-direction: column; }

@@ -292,7 +292,7 @@ function olvidarPantalla() {
   notasData = [];
   _clientesCargados = false;
   comFichas = []; comPuntos = []; comMostrarFicha(false);
-  $('com-busca').value = ''; $('com-resumen').textContent = '';
+  $('com-busca').value = ''; $('com-resumen').textContent = ''; comLimpiarFiltro();
   if (capaNotas()) capaNotas().innerHTML = '';
   // Que no quede nada de sus consultas en la página, ni escondido
   ['client-list', 'client-alert', 'client-stats', 'planet-consultas-list', 'planet-alert', 'planet-stats', 'planet-filter',

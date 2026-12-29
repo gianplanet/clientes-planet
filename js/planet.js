@@ -423,7 +423,8 @@ function irA(id) {
   document.querySelectorAll('#screen-planet .planet-sub').forEach(s => s.classList.toggle('active', s.id === id));
   if (!yaEstaba) anim($(id), { opacity: [0, 1], transform: ['translateY(8px)', 'none'] }, { duracion: 320, mantener: false });
   if (id === 'planet-usuarios') cargarUsuarios();
-  if (id === 'planet-clientes') cargarClientes();
+  // Con una ficha abierta, tocar Clientes vuelve a la lista (avisa si hay cambios sin guardar)
+  if (id === 'planet-clientes') { if (comActual) comVolver(); cargarClientes(); }
   if (id === 'planet-metricas') cargarMetricas();
   if (id === 'planet-cobros') cargarCobros();
   if (id === 'planet-colectas') cargarColectas();

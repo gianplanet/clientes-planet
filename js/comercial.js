@@ -39,26 +39,92 @@ function comFalta(c) {
   return f;
 }
 
+// ── FILTRO (embudo) ──
+// Dentro de un grupo se suman (Moovex o Working); entre grupos se cruzan (activos y Moovex).
+// Un grupo sin nada tildado no filtra.
+const COM_FILTROS = {
+  estado: ['Estado', { activo: 'Activos', inactivo: 'Inactivos' }],
+  llegada: ['Cómo trabajamos', { ...COM_LLEGADAS, nada: 'Sin definir' }],
+  otros: ['Además', { falta: 'Con datos por completar', contra: 'Trabaja con contrareembolso' }],
+};
+const comFiltroInicial = () => ({ estado: ['activo'], llegada: [], otros: [] });
+let comFiltro = comFiltroInicial();
+
+function comPasaFiltro(c) {
+  const f = comFiltro;
+  return (!f.estado.length || f.estado.includes(c.estado))
+    && (!f.llegada.length || f.llegada.includes(c.llegada || 'nada'))
+    && (!f.otros.includes('falta') || comFalta(c).length > 0)
+    && (!f.otros.includes('contra') || Number(c.contrareembolso) === 1);
+}
+function comAbrirFiltro(abrir = $('com-filtro').hidden) {
+  $('com-filtro').hidden = !abrir;
+  $('com-embudo').setAttribute('aria-expanded', abrir);
+  if (abrir) comPintarFiltro();
+}
+function comPintarFiltro() {
+  $('com-filtro').innerHTML = Object.entries(COM_FILTROS).map(([g, [titulo, ops]]) => `<fieldset><legend>${titulo}</legend>
+    ${Object.entries(ops).map(([v, t]) => `<label class="check-fila"><input type="checkbox" value="${v}"${comFiltro[g].includes(v) ? ' checked' : ''} onchange="comFiltrar('${g}', '${v}', this.checked)"> ${esc(t)}</label>`).join('')}</fieldset>`).join('')
+    + `<div class="com-filtro-pie"><button class="btn-chico" onclick="comLimpiarFiltro(); comPintarFiltro(); comPintar()">Limpiar</button><button class="btn-chico primario" onclick="comAbrirFiltro(false)">Listo</button></div>`;
+}
+function comFiltrar(grupo, valor, si) {
+  comFiltro[grupo] = comFiltro[grupo].filter(v => v !== valor).concat(si ? valor : []);
+  if (!$('com-filtro').hidden) comPintarFiltro();
+  comPintar();
+}
+function comLimpiarFiltro() { comFiltro = comFiltroInicial(); }
+// Se cierra tocando afuera o con Escape
+document.addEventListener('click', e => { if (!$('com-filtro').hidden && e.target.isConnected && !e.target.closest('#com-filtro, #com-embudo')) comAbrirFiltro(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('com-filtro').hidden) { comAbrirFiltro(false); $('com-embudo').focus(); } });
+
+// ── LA TABLA ──
+function comTextoDias(dias) {
+  const d = COM_DIAS.filter(([l]) => String(dias || '').includes(l));
+  if (!d.length) return 'Sin días';
+  const corridos = d.length > 2 && COM_DIAS.map(([l]) => l).join('').includes(d.map(([l]) => l).join(''));
+  return corridos ? `${d[0][1]} a ${d[d.length - 1][1]}` : d.map(([, t]) => t).join(', ');
+}
+
 function comPintar() {
-  const q = normalizar($('com-busca').value), filtro = $('com-filtro').value;
-  const pasa = c => (!filtro ? c.estado === 'activo' : filtro === 'todos' ? true : filtro === 'inactivo' ? c.estado !== 'activo'
-    : filtro === 'falta' ? comFalta(c).length : c.estado === 'activo' && c.llegada === filtro)
-    && (!q || normalizar([c.nombre, c.cuit, ...c.contactos.map(x => x.nombre + ' ' + x.telefono + ' ' + x.email)].join(' ')).includes(q));
+  const q = normalizar($('com-busca').value.trim());
+  const lugares = c => c.puntos.map(id => comPuntos.find(p => p.id === id)).filter(Boolean);
+  const pasa = c => comPasaFiltro(c)
+    && (!q || normalizar([c.nombre, c.cuit, ...c.contactos.map(x => x.nombre + ' ' + x.telefono + ' ' + x.email), ...lugares(c).map(p => p.direccion + ' ' + p.localidad)].join(' ')).includes(q));
   const lista = comFichas.filter(pasa);
   const activos = comFichas.filter(c => c.estado === 'activo');
   const incompletos = activos.filter(c => comFalta(c).length).length;
-  $('com-resumen').textContent = `${activos.length} activo${activos.length === 1 ? '' : 's'} · ${comFichas.length - activos.length} inactivo${comFichas.length - activos.length === 1 ? '' : 's'} · ${incompletos} con datos por completar`;
+  const bajas = comFichas.length - activos.length;
+  $('com-resumen').textContent = `${activos.length} activo${activos.length === 1 ? '' : 's'} · ${bajas} inactivo${bajas === 1 ? '' : 's'} · ${incompletos} con datos por completar`;
+
+  // Lo elegido en el embudo queda a la vista y se saca tocándolo
+  const elegidos = Object.entries(comFiltro).flatMap(([g, vs]) => vs.map(v => [g, v, COM_FILTROS[g][1][v]]));
+  const n = elegidos.length;
+  $('com-embudo').classList.toggle('con-filtro', n > 0);
+  $('com-embudo-n').hidden = !n; $('com-embudo-n').textContent = n;
+  $('com-elegidos').innerHTML = elegidos.map(([g, v, t]) => `<button class="btn-chico" onclick="comFiltrar('${g}', '${v}', false)" title="Sacar filtro">${esc(t)} ✕</button>`).join('')
+    + `<span class="field-hint">${lista.length} cliente${lista.length === 1 ? '' : 's'}</span>`;
+
+  const filaLugares = c => {
+    const suyos = c.llegada === 'colecta' ? lugares(c) : [];
+    if (suyos.length) return suyos.map(p => `<span class="com-dir">${esc(p.direccion)}${p.localidad ? `<small>${esc(p.localidad)}</small>` : ''}</span><span class="com-dias">${esc(comTextoDias(p.dias))}</span>`).join('');
+    const falta = c.estado === 'activo' && (!c.llegada ? 'Falta cómo llega' : c.llegada === 'colecta' ? 'Falta lugar de colecta' : '');
+    return `<span class="com-dir">${falta ? `<span class="etiqueta admin">${falta}</span>` : `<span class="com-suave">${esc(COM_LLEGADAS[c.llegada] || '—')}</span>`}</span><span class="com-dias com-suave">—</span>`;
+  };
+  const filaContacto = c => {
+    const x = c.contactos.find(k => k.telefono || k.email);
+    if (!x) return c.estado === 'activo' ? '<span class="etiqueta admin">Falta contacto</span>' : '<span class="com-suave">—</span>';
+    const mas = c.contactos.length - 1;
+    return `${esc(x.nombre || x.telefono || x.email)}${x.nombre ? `<small>${esc(x.telefono || x.email)}${mas ? ` · y ${mas} más` : ''}</small>` : mas ? `<small>y ${mas} más</small>` : ''}`;
+  };
   $('clients-list').innerHTML = !lista.length
     ? `<div class="empty-state"><p>${comFichas.length ? 'Ningún cliente coincide' : 'Todavía no hay clientes cargados'}</p></div>`
-    : `<div class="com-lista">${lista.map(c => {
-      const falta = comFalta(c), contacto = c.contactos[0];
-      return `<button class="com-fila" onclick="comAbrir(${c.id})">
-        <span class="com-nombre">${esc(c.nombre)}</span>
-        <span class="com-dato">${c.llegada ? esc(COM_LLEGADAS[c.llegada] || c.llegada) : '—'}</span>
-        <span class="com-dato">${contacto ? esc([contacto.nombre, contacto.telefono || contacto.email].filter(Boolean).join(' · ')) : 'Sin contacto'}</span>
-        <span class="etiqueta ${c.estado !== 'activo' ? 'com-baja' : falta.length ? 'admin' : 'cliente'}">${c.estado !== 'activo' ? 'Inactivo' : falta.length ? 'Falta ' + esc(falta.join(', ')) : 'Completo'}</span>
-      </button>`;
-    }).join('')}</div>`;
+    : `<div class="com-lista"><div class="com-cabeza" aria-hidden="true"><span>Nombre</span><span>Corte</span><span class="com-lugares"><span>Dirección</span><span>Días de colecta</span></span><span>Contacto</span></div>
+      ${lista.map(c => `<button class="com-fila" onclick="comAbrir(${c.id})">
+        <span class="com-nombre">${esc(c.nombre)}${c.estado === 'activo' ? '' : ' <span class="etiqueta com-baja">Inactivo</span>'}</span>
+        <span class="com-corte">${esc(c.corte) || '<span class="com-suave">—</span>'}</span>
+        <span class="com-lugares">${filaLugares(c)}</span>
+        <span class="com-cont">${filaContacto(c)}</span>
+      </button>`).join('')}</div>`;
 }
 
 // ── LA FICHA ──
