@@ -15,12 +15,13 @@ function abrirVistaPlanet() {
   $('planet-avatar').textContent = (sesion.nombre || '?')[0];
   $('planet-avatar').style.background = avatarColor(sesion.nombre);
   $('screen-planet').classList.remove('solo-cobros', 'solo-colectas', 'solo-secciones', 'solo-chofer');   // por si antes entró alguien de un solo módulo
-  // Métricas, Clientes y Usuarios son cosa de admins
-  ['metricas-btn', 'admin-clientes-btn', 'admin-btn'].forEach(id => { $(id).hidden = sesion.role !== 'admin'; });
+  // Métricas y Usuarios son cosa de admins
+  ['metricas-btn', 'admin-btn'].forEach(id => { $(id).hidden = sesion.role !== 'admin'; });
   mostrarBotonCobros();
   mostrarBotonColectas();
   mostrarBotonTorre();
   mostrarBotonDevoluciones();
+  mostrarBotonComercial();
   mostrarPantalla('screen-planet');
   prepararModulos();
   pintarInicio();
@@ -113,7 +114,7 @@ function pintarFiltrosPlanet() {
 function clientesDelFiltro() {
   const enConsultas = [...new Set(consultas.map(c => c.cliente))].filter(Boolean).sort();
   if (!clientesRegistrados.length) return enConsultas;   // todavía no se cargó la lista de clientes
-  const conFicha = new Set(clientesRegistrados.map(c => normalizar(c.nombre)));
+  const conFicha = new Set(clientesRegistrados.filter(c => c.estado !== 'inactivo').map(c => normalizar(c.nombre)));
   return enConsultas.filter(n => conFicha.has(normalizar(n)) || consultas.some(c => c.cliente === n && c.estado !== 'Cerrado'));
 }
 // La lista de clientes cambió (se cargó, se creó o se eliminó uno): se rehacen los botones
@@ -364,7 +365,7 @@ async function cargarClientesRegistrados() {
 function actualizarClientesNuevaConsulta() {
   const sel = $('pnq-cliente');
   const nombres = clientesRegistrados.length
-    ? clientesRegistrados.map(c => c.nombre).sort()
+    ? clientesRegistrados.filter(c => c.estado !== 'inactivo').map(c => c.nombre).sort()
     : [...new Set(consultas.map(c => c.cliente))].filter(Boolean).sort();
   const firmaLista = nombres.join('\n');
   if (sel.dataset.lista === firmaLista) return;
@@ -511,7 +512,7 @@ function irAPendientesDelTurno() {
 
 // "Solo secciones": la pantalla de Planet con solo Cobros y/o Colectas en el menú
 function abrirVistaSecciones() {
-  const nombres = [sesion.cobros && 'Contrareembolso', sesion.colectas && 'Colectas', sesion.torre && 'Torre de control', sesion.devoluciones && 'Devoluciones'].filter(Boolean);
+  const nombres = [sesion.cobros && 'Contrareembolso', sesion.colectas && 'Colectas', sesion.torre && 'Torre de control', sesion.devoluciones && 'Devoluciones', sesion.comercial && 'Comercial'].filter(Boolean);
   $('planet-name').textContent = sesion.nombre;
   $('planet-role').textContent = nombres.join(' · ') || 'Sin secciones';
   $('planet-avatar').textContent = (sesion.nombre || '?')[0];
@@ -521,8 +522,9 @@ function abrirVistaSecciones() {
   $('colectas-btn').hidden = !sesion.colectas;
   $('torre-btn').hidden = !sesion.torre;
   $('devoluciones-btn').hidden = !sesion.devoluciones;
+  $('admin-clientes-btn').hidden = !sesion.comercial;
   mostrarPantalla('screen-planet');
   prepararModulos();
-  const primera = sesion.cobros ? 'planet-cobros' : sesion.colectas ? 'planet-colectas' : sesion.torre ? 'planet-torre' : sesion.devoluciones ? 'planet-devoluciones' : '';
+  const primera = sesion.cobros ? 'planet-cobros' : sesion.colectas ? 'planet-colectas' : sesion.torre ? 'planet-torre' : sesion.devoluciones ? 'planet-devoluciones' : sesion.comercial ? 'planet-clientes' : '';
   if (primera) irA(primera);
 }

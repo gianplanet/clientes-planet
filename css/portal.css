@@ -1113,14 +1113,44 @@ body {
 .fila-usuario.editando .quien { font-size: 13px; font-weight: 600; margin-bottom: 10px; }
 .fila-usuario.editando .admin-grid { margin-bottom: 10px; }
 
-.cliente-ficha { background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); padding: 16px; }
-.cliente-ficha + .cliente-ficha { margin-top: 12px; }
-.cliente-ficha-top { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px; }
-.cliente-ficha h4 { font-size: 16px; font-weight: 600; }
-.cliente-ficha .alta { font-size: 13px; color: var(--text-muted); margin-top: 2px; }
-.cliente-datos { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-top: 12px; font-size: 13px; }
-.cliente-datos span { color: var(--text-muted); }
-.cliente-notas { font-size: 13px; color: var(--text-secondary); margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--card-border); }
+/* Comercial: lista y ficha de clientes */
+.com-buscar { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 14px; }
+.com-buscar input { flex: 1; min-width: 200px; padding-left: 16px; }
+.com-buscar select, .com-sumar select, #cf-llegada, .com-contacto input, .com-contacto select {
+  font: 400 14px var(--font); color: var(--text); background: var(--card); border: 1px solid var(--card-border);
+  border-radius: var(--radius-sm); padding: 9px 10px; min-width: 0;
+}
+.com-lista { background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); overflow: hidden; }
+.com-fila {
+  display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, 1.3fr) minmax(0, 1.2fr); gap: 12px; align-items: center;
+  width: 100%; padding: 12px 16px; border: 0; border-top: 1px solid var(--card-border); background: none;
+  font: 400 13px var(--font); color: var(--text-secondary); text-align: left; cursor: pointer;
+}
+.com-fila:first-child { border-top: 0; }
+.com-fila .etiqueta { justify-self: end; }
+.com-fila:hover { background: var(--primary-light); }
+.com-nombre { font-size: 14px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.com-dato { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.etiqueta.com-baja { background: var(--surface); color: var(--text-secondary); }
+.com-form { margin-top: 12px; }
+.com-form h3 { margin: 0 0 14px; font-size: 20px; font-weight: 400; color: var(--primary); }
+.com-form h4 { margin: 24px 0 10px; font-size: 12px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--primary); }
+.com-contacto { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto; gap: 8px; margin-bottom: 8px; }
+.com-lugar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; padding: 12px; border: 1px solid var(--card-border); border-radius: var(--radius-sm); font-size: 14px; }
+.com-lugar small { display: block; margin-top: 3px; font-size: 12px; color: var(--text-secondary); }
+.com-nuevo { align-items: flex-start; }
+.com-nuevo .admin-grid { flex: 1; min-width: 0; }
+.com-sumar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0 6px; }
+.com-sumar select { flex: 1; max-width: 420px; }
+.com-eliminar { margin-right: auto; }
+@media (max-width: 700px) {
+  .com-fila { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+  .com-fila .com-nombre { order: 1; } .com-fila .etiqueta { order: 2; } .com-fila .com-dato { order: 3; grid-column: 1 / -1; }
+  .com-contacto { grid-template-columns: minmax(0, 1fr) auto; padding-bottom: 10px; border-bottom: 1px solid var(--card-border); }
+  .com-contacto input { grid-column: 1 / -1; font-size: 16px; }
+  .com-nuevo { flex-direction: column; }
+  .com-nuevo .admin-grid { width: 100%; }
+}
 @media (max-width: 700px) { .admin-grid { grid-template-columns: 1fr; } .admin-grid .ancho { grid-column: auto; } }
 
 /* Cargar las cerradas viejas */
@@ -1241,7 +1271,7 @@ body {
 #screen-planet.solo-chofer .topbar-actions > :not(.btn-salir),
 #screen-planet.solo-secciones .notas-capa,
 #screen-planet.solo-secciones .topbar-actions > :not(.btn-salir),
-#screen-planet.solo-secciones .sidebar-item:not(#cobros-btn):not(#colectas-btn):not(#torre-btn):not(#devoluciones-btn) { display: none !important; }
+#screen-planet.solo-secciones .sidebar-item:not(#cobros-btn):not(#colectas-btn):not(#torre-btn):not(#devoluciones-btn):not(#admin-clientes-btn) { display: none !important; }
 
 /* Pago mixto: parte en efectivo y parte por transferencia */
 .cob-forma.mixto.activo { background: var(--purple); color: var(--card); }

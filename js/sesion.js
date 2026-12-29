@@ -291,6 +291,8 @@ function olvidarPantalla() {
   _firmaNotas = '';
   notasData = [];
   _clientesCargados = false;
+  comFichas = []; comPuntos = []; comMostrarFicha(false);
+  $('com-busca').value = ''; $('com-resumen').textContent = '';
   if (capaNotas()) capaNotas().innerHTML = '';
   // Que no quede nada de sus consultas en la página, ni escondido
   ['client-list', 'client-alert', 'client-stats', 'planet-consultas-list', 'planet-alert', 'planet-stats', 'planet-filter',
@@ -328,13 +330,13 @@ async function actualizarPermisos() {
   const res = await api({ action: 'yo' });
   if (!res.ok || !res.user || !sesion || sesion.token !== token) return;
   const equipoAntes = sesion.team;
-  const seccionesAntes = `${!!sesion.cobros},${!!sesion.colectas},${!!sesion.torre},${!!sesion.devoluciones}`;
+  const seccionesAntes = `${!!sesion.cobros},${!!sesion.colectas},${!!sesion.torre},${!!sesion.devoluciones},${!!sesion.comercial}`;
   Object.assign(sesion, res.user);
   local.guardar('planet_user', sesion);
   // Cambió de equipo (o de secciones, si es "Solo secciones"): la pantalla es otra, se arma de cero
   if (sesion.team !== equipoAntes) { location.reload(); return; }
-  if (soloSecciones() && `${!!sesion.cobros},${!!sesion.colectas},${!!sesion.torre},${!!sesion.devoluciones}` !== seccionesAntes) { location.reload(); return; }
-  if (esPlanet()) { mostrarBotonCobros(); mostrarBotonColectas(); mostrarBotonTorre(); mostrarBotonDevoluciones(); }
+  if (soloSecciones() && `${!!sesion.cobros},${!!sesion.colectas},${!!sesion.torre},${!!sesion.devoluciones},${!!sesion.comercial}` !== seccionesAntes) { location.reload(); return; }
+  if (esPlanet()) { mostrarBotonCobros(); mostrarBotonColectas(); mostrarBotonTorre(); mostrarBotonDevoluciones(); mostrarBotonComercial(); }
 }
 
 // Al abrir el portal: si quedó una sesión guardada, entra directo mostrando

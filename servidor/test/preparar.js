@@ -6,7 +6,7 @@ import { env } from 'cloudflare:workers';
 
 await applyD1Migrations(env.DB, env.MIGRACIONES);
 
-const TABLAS = ['usuarios', 'consultas', 'mensajes', 'eventos', 'clientes', 'notas', 'sesiones', 'intentos_login',
+const TABLAS = ['usuarios', 'consultas', 'mensajes', 'eventos', 'clientes', 'cliente_contactos', 'cliente_puntos', 'notas', 'sesiones', 'intentos_login',
   'cobros', 'cobros_cambios', 'cob_rendiciones', 'cob_visitas',
   'col_choferes', 'col_puntos', 'col_dias', 'col_colectas', 'col_cambios', 'col_ld_externas', 'col_ubicaciones', 'col_descargas', 'col_tele',
   'torre_dia', 'torre_eventos', 'torre_ne', 'torre_asignaciones', 'torre_alertas', 'torre_vistos', 'torre_reportes', 'torre_novedades', 'torre_telefonos', 'torre_turnos', 'gps_puntos', 'devoluciones'];

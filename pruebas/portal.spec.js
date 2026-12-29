@@ -340,12 +340,12 @@ test('Planet: métricas, post-its y administración', async ({ browser }) => {
 
   // Clientes
   await planet.click('.sidebar-item[data-seccion="planet-clientes"]');
-  await expect(planet.locator('.cliente-ficha', { hasText: 'GETBOX' })).toBeVisible();
+  await expect(planet.locator('.com-fila', { hasText: 'GETBOX' })).toBeVisible();
   const empresa = ref('Empresa');
   await planet.click('#planet-clientes .admin-cabecera .btn-send');
-  await planet.fill('#nc-nombre', empresa);
-  await planet.click('#new-client-form >> text=Crear cliente');
-  await expect(planet.locator('.cliente-ficha', { hasText: empresa })).toBeVisible();
+  await planet.fill('#cf-nombre', empresa);
+  await planet.click('#cf-guardar');
+  await expect(planet.locator('.com-fila', { hasText: empresa })).toBeVisible();
 
   // Usuarios: agrupados por empresa, con buscador; crear, editar y eliminar
   await planet.click('.sidebar-item[data-seccion="planet-usuarios"]');

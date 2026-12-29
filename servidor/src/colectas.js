@@ -25,7 +25,7 @@ export function hora(v) {
   if (!m || +m[1] > 23 || +m[2] > 59) return '';
   return m[1].padStart(2, '0') + ':' + m[2];
 }
-const dias = (v) => [...'LMXJVS'].filter((d) => String(v || '').toUpperCase().includes(d)).join('');
+export const dias = (v) => [...'LMXJVS'].filter((d) => String(v || '').toUpperCase().includes(d)).join('');
 const numero = (v) => (v === '' || v == null || !Number.isFinite(Number(v)) ? null : Number(v));
 const plata = (v) => Math.max(0, Math.round(Number(v) || 0));
 
@@ -105,7 +105,7 @@ export async function guardarPunto(db, me, p) {
 // Cada día se arma una sola vez. Si después se da de alta un cliente o se le cambian
 // los días, el horario o el chofer, se corrigen hoy y los días siguientes ya armados.
 // Solo se tocan colectas "Por retirar" que nadie modificó a mano ni cargó Lightdata.
-async function ajustarDiasArmados(db, me, punto) {
+export async function ajustarDiasArmados(db, me, punto) {
   const { results: armados } = await db.prepare('SELECT fecha FROM col_dias WHERE fecha >= ?').bind(hoyAR()).all();
   if (!armados.length) return;
   const { results: actuales } = await db.prepare(

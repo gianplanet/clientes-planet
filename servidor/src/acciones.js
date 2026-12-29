@@ -10,11 +10,12 @@
 //   colectas → los de "solo Colectas" y la gente de Planet con el permiso
 //   torre   → gente de Planet o de "Solo secciones" con el permiso de Torre de control
 //   devoluciones → gente de Planet o de "Solo secciones" con el permiso de Devoluciones
+//   comercial → admins y quien tenga el permiso de Comercial (ficha de clientes)
 //   recorridos → quien tenga Colectas o Torre de control (recorridos GPS de los choferes)
 
 import { depositoDia, marcarEntro, marcarSalio, borrarDescarga, claveTele, datosTele } from './colectas_deposito.js';
 import { ok, err, authErr } from './http.js';
-import { login, logout, usuarioDeSesion, esPlanet, esAdmin, tieneCobros, tieneColectas, tieneTorre, tieneDevoluciones, soloUnModulo, soloCobros, soloColectas, soloSecciones, soloChofer } from './auth.js';
+import { login, logout, usuarioDeSesion, esPlanet, esAdmin, tieneCobros, tieneColectas, tieneTorre, tieneDevoluciones, tieneComercial, soloUnModulo, soloCobros, soloColectas, soloSecciones, soloChofer } from './auth.js';
 import { listarConsultas, ultimoCambio, nuevaConsulta, responder, cambiarEstado } from './consultas.js';
 import { metricas } from './metricas.js';
 import { listarNotas, guardarNota, borrarNota } from './notas.js';
@@ -22,6 +23,7 @@ import {
   listarUsuarios, crearUsuario, editarUsuario, eliminarUsuario,
   listarClientes, crearCliente, editarCliente, eliminarCliente,
 } from './admin.js';
+import { fichas, guardarFicha } from './clientes.js';
 import { subirImagen } from './imagenes.js';
 import { guardarSuscripcion, borrarSuscripcion, avisarA } from './push.js';
 import { listarCobros, traerCobros, marcarCobro, subirComprobante, quitarComprobante } from './cobros.js';
@@ -48,7 +50,7 @@ async function paquete(db, me, p) {
 }
 
 function datosUsuario(u) {
-  return { usuario: u.usuario, nombre: u.nombre, team: u.team, cliente: u.cliente, role: u.role, cobros: tieneCobros(u), colectas: tieneColectas(u), torre: tieneTorre(u), devoluciones: tieneDevoluciones(u), chofer: soloChofer(u) };
+  return { usuario: u.usuario, nombre: u.nombre, team: u.team, cliente: u.cliente, role: u.role, cobros: tieneCobros(u), colectas: tieneColectas(u), torre: tieneTorre(u), devoluciones: tieneDevoluciones(u), comercial: tieneComercial(u), chofer: soloChofer(u) };
 }
 
 const ACCIONES = {
@@ -210,6 +212,10 @@ const ACCIONES = {
   dev_guardar: { acceso: 'devoluciones', fn: ({ db, p }) => guardarDevolucion(db, p) },
   dev_quitar: { acceso: 'devoluciones', fn: ({ db, p }) => quitarDevolucion(db, p) },
 
+  // Comercial: la ficha única de cada cliente
+  com_fichas: { acceso: 'comercial', fn: ({ db }) => fichas(db) },
+  com_guardar: { acceso: 'comercial', fn: ({ db, me, p }) => guardarFicha(db, me, p) },
+
   metricas: { acceso: 'admin', fn: ({ db, p }) => metricas(db, p) },
   usuarios: { acceso: 'admin', fn: ({ db }) => listarUsuarios(db) },
   crear_usuario: { acceso: 'admin', fn: ({ db, p }) => crearUsuario(db, p) },
@@ -229,6 +235,7 @@ const PERMITIDO = {
   colectas: tieneColectas,
   torre: tieneTorre,
   devoluciones: tieneDevoluciones,
+  comercial: tieneComercial,
   recorridos: (u) => tieneColectas(u) || tieneTorre(u),
   chofer: soloChofer,
   avisos: (u) => !soloCobros(u) && !soloColectas(u) && !soloSecciones(u),   // clientes, Planet y choferes

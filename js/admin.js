@@ -1,4 +1,4 @@
-// ═══ ADMIN: USUARIOS Y CLIENTES ═══
+// ═══ ADMIN: USUARIOS ═══
 
 function mostrarOcultar(id) {
   const el = $(id);
@@ -131,6 +131,7 @@ function filaUsuario(u) {
       ${u.team === 'chofer' ? '<span class="etiqueta colectas">Chofer</span>' : ''}
       ${(u.team === 'planet' || u.team === 'secciones') && Number(u.torre) === 1 ? '<span class="etiqueta torre">Torre</span>' : ''}
       ${(u.team === 'planet' || u.team === 'secciones') && Number(u.devoluciones) === 1 ? '<span class="etiqueta devoluciones">Devoluciones</span>' : ''}
+      ${(u.team === 'planet' || u.team === 'secciones') && Number(u.comercial) === 1 ? '<span class="etiqueta cliente">Comercial</span>' : ''}
       ${u.role === 'admin' ? '<span class="etiqueta admin">Admin</span>' : ''}
       <div class="fila-acciones">
         ${u.team === 'chofer' ? '' : `<button class="btn-chico" onclick="editarUsuario(${jsArg(u.usuario)})">Editar</button>`}
@@ -173,6 +174,8 @@ function filaEditandoUsuario(u) {
             Ve la <b>Torre de control</b> <span class="field-hint">(seguimiento de choferes en vivo)</span></label>
           <label class="check-fila"><input type="checkbox" id="eu-devoluciones"${Number(u.devoluciones) === 1 ? ' checked' : ''}>
             Ve <b>Devoluciones</b> <span class="field-hint">(escanear lo que se devuelve al cliente)</span></label>
+          <label class="check-fila"><input type="checkbox" id="eu-comercial"${Number(u.comercial) === 1 ? ' checked' : ''}>
+            Ve <b>Comercial</b> <span class="field-hint">(cargar y editar la ficha de los clientes)</span></label>
         </div>
         <div class="field" id="eu-role-wrap"${['cobros', 'colectas', 'secciones'].includes(u.team) ? ' hidden' : ''}><label>Rol</label>
           <select id="eu-role">${opcion('user', 'Usuario', u.role)}${opcion('admin', 'Admin', u.role)}</select>
@@ -223,7 +226,8 @@ async function guardarUsuario(usuario, btn) {
     params.colectas = $('eu-colectas').checked;
     params.torre = $('eu-torre').checked;
     params.devoluciones = $('eu-devoluciones').checked;
-    if (team === 'secciones' && !params.cobros && !params.colectas && !params.torre && !params.devoluciones) return toast('Tildá al menos una sección');
+    params.comercial = $('eu-comercial').checked;
+    if (team === 'secciones' && !params.cobros && !params.colectas && !params.torre && !params.devoluciones && !params.comercial) return toast('Tildá al menos una sección');
   }
   const listo = ocupado(btn, 'Guardando...');
   const res = await api(params);
@@ -253,71 +257,22 @@ async function crearUsuario(btn) {
   const cliente = team === 'cliente' ? $('nu-empresa').value : '-';
   if (!usuario || !nombre || !password) { sacudirVacios(['nu-user', 'nu-name', 'nu-pass']); return toast('Completá usuario, nombre y contraseña'); }
   if (team === 'cliente' && !cliente) { sacudir($('nu-empresa')); return toast('Completá la empresa del cliente'); }
-  const cobros = $('nu-cobros').checked, colectas = $('nu-colectas').checked, torre = $('nu-torre').checked, devoluciones = $('nu-devoluciones').checked;
-  if (team === 'secciones' && !cobros && !colectas && !torre && !devoluciones) return toast('Tildá al menos una sección');
+  const cobros = $('nu-cobros').checked, colectas = $('nu-colectas').checked, torre = $('nu-torre').checked, devoluciones = $('nu-devoluciones').checked, comercial = $('nu-comercial').checked;
+  if (team === 'secciones' && !cobros && !colectas && !torre && !devoluciones && !comercial) return toast('Tildá al menos una sección');
 
   const listo = ocupado(btn, 'Creando...');
-  const res = await api({ action: 'crear_usuario', usuario, password, nombre, team, cliente, role: $('nu-role').value, cobros, colectas, torre, devoluciones });
+  const res = await api({ action: 'crear_usuario', usuario, password, nombre, team, cliente, role: $('nu-role').value, cobros, colectas, torre, devoluciones, comercial });
   listo();
   if (!res.ok) return toast('Error: ' + (res.error || 'No se pudo crear'));
   toast('✓ Usuario creado');
   ['nu-user', 'nu-name', 'nu-pass', 'nu-empresa'].forEach(id => { $(id).value = ''; });
-  $('nu-cobros').checked = $('nu-colectas').checked = $('nu-torre').checked = $('nu-devoluciones').checked = false;
+  $('nu-cobros').checked = $('nu-colectas').checked = $('nu-torre').checked = $('nu-devoluciones').checked = $('nu-comercial').checked = false;
   $('new-user-form').hidden = true;
   cargarUsuarios();
-}
-
-// ── CLIENTES ──
-async function cargarClientes() {
-  const cont = $('clients-list');
-  cont.innerHTML = esqueletoHtml(3);
-  const res = await api({ action: 'clientes' });
-  if (!res.ok) { cont.innerHTML = '<div class="empty-state"><p>Error cargando clientes</p></div>'; return; }
-  clientesRegistrados = res.clientes || [];
-  clientesCambiaron();
-  if (!clientesRegistrados.length) { cont.innerHTML = '<div class="empty-state"><p>No hay clientes registrados</p></div>'; return; }
-  const dato = (label, valor) => `<div><span>${label}:</span> ${esc(valor || '-')}</div>`;
-  cont.innerHTML = clientesRegistrados.map(c => `
-    <div class="cliente-ficha">
-      <div class="cliente-ficha-top">
-        <div>
-          <h4>${esc(c.nombre)}</h4>
-          <div class="alta">Alta: ${esc(c.fecha_alta || '-')}</div>
-        </div>
-        <button class="btn-chico peligro" onclick="eliminarCliente(${c.id}, ${jsArg(c.nombre)})">Eliminar</button>
-      </div>
-      <div class="cliente-datos">
-        ${dato('Contacto', c.contacto)}${dato('Teléfono', c.telefono)}${dato('Email', c.email)}${dato('Dirección', c.direccion)}
-      </div>
-      ${c.notas ? `<div class="cliente-notas">${esc(c.notas)}</div>` : ''}
-    </div>`).join('');
 }
 
 // Las empresas del formulario de usuario nuevo
 function llenarEmpresasUsuario() {
   $('nu-empresa').innerHTML = '<option value="">-- Seleccionar --</option>' +
-    clientesRegistrados.map(c => `<option value="${esc(c.nombre)}">${esc(c.nombre)}</option>`).join('');
-}
-
-const CAMPOS_CLIENTE = ['nombre', 'contacto', 'telefono', 'email', 'direccion', 'notas'];
-
-async function crearCliente(btn) {
-  const datos = Object.fromEntries(CAMPOS_CLIENTE.map(k => [k, $('nc-' + k).value.trim()]));
-  if (!datos.nombre) { sacudir($('nc-nombre')); return toast('Completá el nombre de la empresa'); }
-  const listo = ocupado(btn, 'Creando...');
-  const res = await api(Object.assign({ action: 'crear_cliente' }, datos));
-  listo();
-  if (!res.ok) return toast('Error: ' + (res.error || 'No se pudo crear'));
-  toast('✓ Cliente creado');
-  CAMPOS_CLIENTE.forEach(k => { $('nc-' + k).value = ''; });
-  $('new-client-form').hidden = true;
-  cargarClientes();
-}
-
-async function eliminarCliente(id, nombre) {
-  if (!confirm(`¿Eliminar el cliente "${nombre}"? Esta acción no se puede deshacer.`)) return;
-  const res = await api({ action: 'eliminar_cliente', id });
-  if (!res.ok) return toast('Error: ' + (res.error || 'No se pudo eliminar'));
-  toast('✓ Cliente eliminado');
-  cargarClientes();
+    clientesRegistrados.filter(c => c.estado !== 'inactivo').map(c => `<option value="${esc(c.nombre)}">${esc(c.nombre)}</option>`).join('');
 }

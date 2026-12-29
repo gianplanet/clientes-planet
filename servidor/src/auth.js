@@ -30,6 +30,8 @@ export const tieneColectas = (u) => soloColectas(u) || (conPermiso(u) && Number(
 export const tieneTorre = (u) => conPermiso(u) && Number(u.torre) === 1;
 // Devoluciones: igual que la torre, con su propio permiso
 export const tieneDevoluciones = (u) => conPermiso(u) && Number(u.devoluciones) === 1;
+// Comercial (ficha de clientes): los admins siempre; los demás, con el permiso tildado
+export const tieneComercial = (u) => esAdmin(u) || (conPermiso(u) && Number(u.comercial) === 1);
 // Los de un solo módulo (Cobros o Colectas) no tocan consultas, avisos ni fotos
 // Equipo 'chofer': un chofer de colectas, solo ve sus colectas del día
 export const soloChofer = (u) => !!u && u.team === 'chofer';

@@ -14,7 +14,7 @@ const CAMPOS_CLIENTE = ['nombre', 'contacto', 'telefono', 'email', 'direccion', 
 // ── USUARIOS ───────────────────────────────────────────────
 export async function listarUsuarios(db) {
   const { results } = await db.prepare(
-    'SELECT usuario, nombre, team, cliente, role, turno_desde, turno_hasta, cobros, colectas, torre, devoluciones FROM usuarios ORDER BY usuario'
+    'SELECT usuario, nombre, team, cliente, role, turno_desde, turno_hasta, cobros, colectas, torre, devoluciones, comercial FROM usuarios ORDER BY usuario'
   ).all();
   return ok({ usuarios: results });
 }
@@ -46,19 +46,20 @@ export async function crearUsuario(db, p) {
   const colectas = conSecciones && esVerdadero(p.colectas) ? 1 : 0;
   const torre = conSecciones && esVerdadero(p.torre) ? 1 : 0;
   const devoluciones = conSecciones && esVerdadero(p.devoluciones) ? 1 : 0;
-  if (team === 'secciones' && !cobros && !colectas && !torre && !devoluciones) return err('Tildá al menos una sección');
+  const comercial = conSecciones && esVerdadero(p.comercial) ? 1 : 0;
+  if (team === 'secciones' && !cobros && !colectas && !torre && !devoluciones && !comercial) return err('Tildá al menos una sección');
   if (await existeUsuario(db, usuario)) return err('El usuario ya existe');
 
   await db.prepare(
-    'INSERT INTO usuarios (usuario, nombre, password_hash, team, cliente, role, cobros, colectas, torre, devoluciones) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-  ).bind(usuario, nombre, await hashPassword(password), team, cliente, role, cobros, colectas, torre, devoluciones).run();
+    'INSERT INTO usuarios (usuario, nombre, password_hash, team, cliente, role, cobros, colectas, torre, devoluciones, comercial) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).bind(usuario, nombre, await hashPassword(password), team, cliente, role, cobros, colectas, torre, devoluciones, comercial).run();
   return ok();
 }
 
 export async function editarUsuario(db, me, p) {
   const usuario = texto(p.usuario, 100).toLowerCase();
   if (!usuario) return err('Falta usuario');
-  const actual = await db.prepare('SELECT team, cliente, role, cobros, colectas, torre, devoluciones FROM usuarios WHERE lower(usuario) = ?').bind(usuario).first();
+  const actual = await db.prepare('SELECT team, cliente, role, cobros, colectas, torre, devoluciones, comercial FROM usuarios WHERE lower(usuario) = ?').bind(usuario).first();
   if (!actual) return err('Usuario no encontrado');
 
   const cambios = {};
@@ -73,7 +74,7 @@ export async function editarUsuario(db, me, p) {
   // Turno (para las métricas por persona) y permisos de Cobros y Colectas: solo para Planet
   // (a "solo Cobros" / "solo Colectas" el permiso le viene por el equipo; "Solo secciones" tilda las suyas)
   if (cambios.team === 'cliente' || cambios.team === 'cobros' || cambios.team === 'colectas') {
-    cambios.turno_desde = null; cambios.turno_hasta = null; cambios.cobros = 0; cambios.colectas = 0; cambios.torre = 0; cambios.devoluciones = 0;
+    cambios.turno_desde = null; cambios.turno_hasta = null; cambios.cobros = 0; cambios.colectas = 0; cambios.torre = 0; cambios.devoluciones = 0; cambios.comercial = 0;
   }
   else {
     if (cambios.team === 'secciones') { cambios.turno_desde = null; cambios.turno_hasta = null; }
@@ -85,10 +86,11 @@ export async function editarUsuario(db, me, p) {
     if (p.colectas !== undefined) cambios.colectas = esVerdadero(p.colectas) ? 1 : 0;
     if (p.torre !== undefined) cambios.torre = esVerdadero(p.torre) ? 1 : 0;
     if (p.devoluciones !== undefined) cambios.devoluciones = esVerdadero(p.devoluciones) ? 1 : 0;
+    if (p.comercial !== undefined) cambios.comercial = esVerdadero(p.comercial) ? 1 : 0;
   }
 
   const final = { ...actual, ...cambios };
-  if (final.team === 'secciones' && !Number(final.cobros) && !Number(final.colectas) && !Number(final.torre) && !Number(final.devoluciones)) return err('Tildá al menos una sección');
+  if (final.team === 'secciones' && !Number(final.cobros) && !Number(final.colectas) && !Number(final.torre) && !Number(final.devoluciones) && !Number(final.comercial)) return err('Tildá al menos una sección');
   if (final.team === 'cliente' && (!final.cliente || final.cliente === '-')) return err('Falta la empresa del cliente');
   // Si el único admin se saca el permiso, nadie más puede administrar el portal
   if (usuario === String(me.usuario).toLowerCase() && (final.team !== 'planet' || final.role !== 'admin')) {
@@ -152,7 +154,11 @@ export async function editarCliente(db, p) {
 export async function eliminarCliente(db, p) {
   const id = idValido(p.id);
   if (!id) return err('Falta id del cliente');
-  const res = await db.prepare('DELETE FROM clientes WHERE id = ?').bind(id).run();
+  const [res] = await db.batch([
+    db.prepare('DELETE FROM clientes WHERE id = ?').bind(id),
+    db.prepare('DELETE FROM cliente_contactos WHERE cliente_id = ?').bind(id),
+    db.prepare('DELETE FROM cliente_puntos WHERE cliente_id = ?').bind(id),
+  ]);
   if (!res.meta.changes) return err('Cliente no encontrado');
   return ok();
 }

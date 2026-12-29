@@ -150,7 +150,7 @@ function devCerrarCelu() {
 }
 // Quien solo tiene Devoluciones no tiene a dónde volver: sale de la cuenta
 function devSalirCelu() {
-  if (soloSecciones() && !sesion.cobros && !sesion.colectas && !sesion.torre) {
+  if (soloSecciones() && !sesion.cobros && !sesion.colectas && !sesion.torre && !sesion.comercial) {
     if (confirm('¿Cerrar la sesión en este celular?')) { devCerrarCelu(); salir(); }
   } else devCerrarCelu();
 }

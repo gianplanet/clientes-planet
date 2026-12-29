@@ -732,8 +732,9 @@ test('un cliente eliminado deja de aparecer en los botones del inicio (salvo que
   // Planet está mirando ese cliente y lo elimina desde Clientes
   await planet.evaluate((n) => elegirCliente(n), empresa);
   await planet.click('.sidebar-item[data-seccion="planet-clientes"]');
-  await planet.locator('.cliente-ficha', { hasText: empresa }).getByRole('button', { name: 'Eliminar' }).click();
-  await expect(planet.locator('.cliente-ficha', { hasText: empresa })).toHaveCount(0);
+  await planet.locator('.com-fila', { hasText: empresa }).click();
+  await planet.click('.com-eliminar');
+  await expect(planet.locator('.com-fila', { hasText: empresa })).toHaveCount(0);
   await planet.click('.sidebar-item[data-seccion="planet-consultas"]');
   // Tiene una consulta abierta: el botón sigue, para no perderla de vista
   await expect(boton).toHaveCount(1);
