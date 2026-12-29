@@ -296,9 +296,9 @@ function olvidarPantalla() {
   ['client-list', 'client-alert', 'client-stats', 'planet-consultas-list', 'planet-alert', 'planet-stats', 'planet-filter',
     'users-list', 'clients-list', 'met-contenido']
     .forEach(id => { $(id).innerHTML = ''; });
-  // El próximo que entre arranca en Consultas (y no en Usuarios, si el anterior era admin)
-  document.querySelectorAll('.sidebar-item').forEach(b => b.classList.toggle('active', b.dataset.seccion === 'planet-consultas'));
-  document.querySelectorAll('#screen-planet .planet-sub').forEach(s => s.classList.toggle('active', s.id === 'planet-consultas'));
+  // El próximo que entre arranca en la página inicial (y no en Usuarios, si el anterior era admin)
+  document.querySelectorAll('.sidebar-item').forEach(b => b.classList.toggle('active', b.dataset.seccion === 'planet-inicio'));
+  document.querySelectorAll('#screen-planet .planet-sub').forEach(s => s.classList.toggle('active', s.id === 'planet-inicio'));
   Object.keys(borradores).forEach(k => delete borradores[k]);
   ['client-search', 'planet-search', 'users-search'].forEach(id => { $(id).value = ''; $(id).closest('.search-row').classList.remove('con-texto'); });
   busquedaCliente = busquedaPlanet = busquedaUsuarios = '';

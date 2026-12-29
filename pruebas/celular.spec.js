@@ -198,7 +198,16 @@ test('Planet en el celular: puede ver, responder y cerrar', async ({ browser }, 
   expect((await enServidor(page, r))[0].estado).toBe('Cerrado');
 
   // Desde el celular también se llega a las otras secciones
-  for (const seccion of ['planet-nueva', 'planet-metricas', 'planet-clientes', 'planet-usuarios', 'planet-consultas']) {
+  const deModulo = { 'planet-metricas': 'comercial', 'planet-clientes': 'comercial', 'planet-usuarios': 'administracion' };
+  expect(await sePuedeTocar(page.locator('#nueva-btn'))).toBe('ok');
+  await page.locator('#nueva-btn').tap();
+  await expect(page.locator('#planet-nueva')).toHaveClass(/active/);
+  await page.waitForTimeout(400);
+  expect(await sinDesborde(page)).toBe(true);
+  for (const seccion of ['planet-metricas', 'planet-clientes', 'planet-usuarios', 'planet-consultas']) {
+    const modulo = page.locator(`.mod[data-modulo="${deModulo[seccion] || 'operaciones'}"] .mod-cab`);
+    expect(await sePuedeTocar(modulo), 'módulo de ' + seccion).toBe('ok');
+    await modulo.tap();
     const boton = page.locator(`[data-seccion="${seccion}"]`).first();
     expect(await sePuedeTocar(boton), seccion).toBe('ok');
     await boton.tap();

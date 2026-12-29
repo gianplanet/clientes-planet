@@ -191,8 +191,10 @@ function esqueletoHtml(n = 3) {
 
 // ── Pestañas y menú lateral: el fondo azul se desliza hasta la opción elegida ──
 function moverIndicador(barra, activo, animar) {
-  if (!barra || !activo || !activo.offsetWidth) return;
+  if (!barra || !activo) return;
   let ind = barra.querySelector(':scope > .tab-ind');
+  if (ind) ind.hidden = !activo.offsetWidth;   // la opción elegida está en un módulo cerrado
+  if (!activo.offsetWidth) return;
   if (!ind) { ind = document.createElement('div'); ind.className = 'tab-ind'; barra.prepend(ind); }
   barra.classList.add('has-ind');
   const vertical = barra.classList.contains('sidebar');

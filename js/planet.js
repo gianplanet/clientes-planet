@@ -16,13 +16,14 @@ function abrirVistaPlanet() {
   $('planet-avatar').style.background = avatarColor(sesion.nombre);
   $('screen-planet').classList.remove('solo-cobros', 'solo-colectas', 'solo-secciones', 'solo-chofer');   // por si antes entró alguien de un solo módulo
   // Métricas, Clientes y Usuarios son cosa de admins
-  ['admin-sep', 'metricas-btn', 'admin-clientes-btn', 'admin-btn'].forEach(id => { $(id).hidden = sesion.role !== 'admin'; });
+  ['metricas-btn', 'admin-clientes-btn', 'admin-btn'].forEach(id => { $(id).hidden = sesion.role !== 'admin'; });
   mostrarBotonCobros();
   mostrarBotonColectas();
   mostrarBotonTorre();
   mostrarBotonDevoluciones();
   mostrarPantalla('screen-planet');
-  acomodarIndicadores();
+  prepararModulos();
+  pintarInicio();
   if (!notasData.length) setNotas(local.leer(claveNotas()) || []);
   pintarNotas();
   cargarClientesRegistrados();
@@ -412,9 +413,11 @@ async function enviarNuevaConsultaPlanet() {
 
 // ── MENÚ LATERAL ──
 function irA(id) {
-  const btn = document.querySelector(`.sidebar-item[data-seccion="${id}"]`);
+  // Nueva consulta no está en el menú: es parte de Consultas
+  const btn = document.querySelector(`.sidebar-item[data-seccion="${id === 'planet-nueva' ? 'planet-consultas' : id}"]`);
   const yaEstaba = $(id).classList.contains('active');
   document.querySelectorAll('.sidebar-item').forEach(b => b.classList.toggle('active', b === btn));
+  marcarModuloDe(btn);
   moverIndicador(btn.closest('.sidebar'), btn, true);
   document.querySelectorAll('#screen-planet .planet-sub').forEach(s => s.classList.toggle('active', s.id === id));
   if (!yaEstaba) anim($(id), { opacity: [0, 1], transform: ['translateY(8px)', 'none'] }, { duracion: 320, mantener: false });
@@ -519,6 +522,7 @@ function abrirVistaSecciones() {
   $('torre-btn').hidden = !sesion.torre;
   $('devoluciones-btn').hidden = !sesion.devoluciones;
   mostrarPantalla('screen-planet');
+  prepararModulos();
   const primera = sesion.cobros ? 'planet-cobros' : sesion.colectas ? 'planet-colectas' : sesion.torre ? 'planet-torre' : sesion.devoluciones ? 'planet-devoluciones' : '';
   if (primera) irA(primera);
 }

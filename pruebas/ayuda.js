@@ -36,6 +36,14 @@ export async function entrar(page, usuario, dejarResumen) {
     await page.evaluate(() => cerrarResumenTurno());
     await expect(turno).not.toHaveClass(/active/);
   }
+  // Planet arranca en la página inicial: casi todas las pruebas trabajan en Consultas
+  if (usuario.endsWith('.planet') && !dejarResumen) await page.evaluate(() => {
+    if (sesion.team !== 'planet') return;
+    // Los módulos arrancan cerrados: abiertos, para poder ir a cualquier sección
+    local.guardar(claveModulos(), ['operaciones', 'administracion', 'comercial']);
+    prepararModulos();
+    irA('planet-consultas');
+  });
   // Que no aparezca la guía de clientes nuevos en el medio de la prueba
   await page.evaluate(() => { local.guardar(claveGuia(), 1); if (_guia) cerrarGuia(); });
 }

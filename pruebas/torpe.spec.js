@@ -726,6 +726,7 @@ test('un cliente eliminado deja de aparecer en los botones del inicio (salvo que
 
   await planet.reload();
   await expect(planet.locator('#screen-planet')).toHaveClass(/active/);
+  await planet.click('.sidebar-item[data-seccion="planet-consultas"]');
   const boton = planet.locator('#planet-filter').getByText(empresa, { exact: false });
   await expect(boton).toHaveCount(1);
   // Planet está mirando ese cliente y lo elimina desde Clientes

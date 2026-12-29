@@ -148,7 +148,7 @@ test('nueva consulta de Planet: el cliente elegido no cambia solo y queda espera
   const planet = await ventana(browser);
   await entrar(cliente, 'gabi.getbox');
   await entrar(planet, 'beto.planet');
-  await planet.click('.sidebar-item[data-seccion="planet-nueva"]');
+  await planet.click('#nueva-btn');
   await planet.selectOption('#pnq-cliente', 'GETBOX');
   const r = ref('ENV');
   await planet.fill('#pnq-ref', r);
@@ -208,6 +208,8 @@ test('resumen de turno: al entrar, Planet ve cómo está la bandeja', async ({ b
   // Si recarga la página no se lo repetimos: es para el cambio de turno
   await planet.reload();
   await expect(planet.locator('#screen-planet')).toHaveClass(/active/);
+  await planet.click('.mod[data-modulo="operaciones"] .mod-cab');
+  await planet.click('.sidebar-item[data-seccion="planet-consultas"]');
   await expect(tarjetaPlanet(planet, r)).toBeVisible();
   await expect(modal).not.toHaveClass(/active/);
   expect(planet.errores).toEqual([]);

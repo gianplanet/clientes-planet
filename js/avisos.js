@@ -150,6 +150,7 @@ if (SOPORTA_AVISOS) {
 // Abre la consulta que vino en el aviso (o en la dirección, al abrir el portal)
 function irAConsulta(id) {
   if (soloUnModulo()) return;   // no tiene consultas
+  if (esPlanet()) irA('planet-consultas');   // puede estar en la página inicial u otro módulo
   const tarjeta = $('card-' + id) || $('tcard-' + id);
   if (!tarjeta) {
     // Puede estar en otra solapa: mostramos todas y reintentamos
