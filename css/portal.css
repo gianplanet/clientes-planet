@@ -1144,6 +1144,7 @@ body {
 .com-fila:hover { background: var(--primary-light); }
 .com-nombre { font-size: 14px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
 .etiqueta.com-baja { background: var(--surface); color: var(--text-secondary); }
+.etiqueta.com-falta-dir { background: #FDE8E8; color: #B91C1C; font-weight: 700; }
 .com-form { margin-top: 12px; }
 .com-form h3 { margin: 0 0 14px; font-size: 20px; font-weight: 400; color: var(--primary); }
 .com-form h4 { margin: 24px 0 10px; font-size: 12px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--primary); }

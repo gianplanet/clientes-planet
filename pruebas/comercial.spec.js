@@ -100,6 +100,8 @@ test('embudo: cruza estado y forma de trabajar; tocar Clientes con una ficha abi
   const boton = admin.locator('#admin-clientes-btn'), fila = (t) => admin.locator('.com-fila', { hasText: t });
   await admin.evaluate(() => irA('planet-clientes'));
   await expect(fila(w)).toBeVisible();
+  await expect(fila(w)).not.toContainText('FALTA DIRECCIÓN');      // Working: no hace falta
+  await expect(fila('GETBOX')).toContainText('FALTA DIRECCIÓN');   // sin definir
   await admin.click('#com-embudo');
   await admin.getByLabel('Moovex').check();
   await expect(fila(m)).toBeVisible();

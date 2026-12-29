@@ -104,11 +104,14 @@ function comPintar() {
   $('com-elegidos').innerHTML = elegidos.map(([g, v, t]) => `<button class="btn-chico" onclick="comFiltrar('${g}', '${v}', false)" title="Sacar filtro">${esc(t)} ✕</button>`).join('')
     + `<span class="field-hint">${lista.length} cliente${lista.length === 1 ? '' : 's'}</span>`;
 
+  const faltaDir = '<span class="etiqueta com-falta-dir">FALTA DIRECCIÓN</span>';
+  const sinDireccion = p => /^(completar|a confirmar|x|-)?$/i.test(String(p.direccion || '').trim());   // cargado a medias
   const filaLugares = c => {
     const suyos = c.llegada === 'colecta' ? lugares(c) : [];
-    if (suyos.length) return suyos.map(p => `<span class="com-dir">${esc(p.direccion)}${p.localidad ? `<small>${esc(p.localidad)}</small>` : ''}</span><span class="com-dias">${esc(comTextoDias(p.dias))}</span>`).join('');
-    const falta = c.estado === 'activo' && (!c.llegada ? 'Falta cómo llega' : c.llegada === 'colecta' ? 'Falta lugar de colecta' : '');
-    return `<span class="com-dir">${falta ? `<span class="etiqueta admin">${falta}</span>` : `<span class="com-suave">${esc(COM_LLEGADAS[c.llegada] || '—')}</span>`}</span><span class="com-dias com-suave">—</span>`;
+    if (suyos.length) return suyos.map(p => `<span class="com-dir">${sinDireccion(p) ? faltaDir : esc(p.direccion)}${p.localidad ? `<small>${esc(p.localidad)}</small>` : ''}</span><span class="com-dias">${esc(comTextoDias(p.dias))}</span>`).join('');
+    // Sin definir cómo llega, o con colecta y sin lugar cargado
+    const falta = c.estado === 'activo' && (!c.llegada || c.llegada === 'colecta');
+    return `<span class="com-dir">${falta ? faltaDir : `<span class="com-suave">${esc(COM_LLEGADAS[c.llegada] || '—')}</span>`}</span><span class="com-dias com-suave">—</span>`;
   };
   const filaContacto = c => {
     const x = c.contactos.find(k => k.telefono || k.email);
