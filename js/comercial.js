@@ -4,7 +4,7 @@
 // Todo lo de este archivo empieza con "com".
 
 const COM_LLEGADAS = {
-  colecta: 'Le hacemos colecta', sin: 'Sin colecta', moovex: 'Moovex',
+  colecta: 'Colectamos', sin: 'Sin colecta', moovex: 'Moovex',
   externa: 'Logística externa: le llevamos',
 };
 const COM_DIAS = [['L', 'Lun'], ['M', 'Mar'], ['X', 'Mié'], ['J', 'Jue'], ['V', 'Vie'], ['S', 'Sáb']];
