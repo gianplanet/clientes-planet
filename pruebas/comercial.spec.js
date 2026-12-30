@@ -26,10 +26,13 @@ test('solo Comercial: carga un cliente con dos contactos y un lugar, y lo ven Co
   await page.selectOption('#cf-llegada', 'colecta');
   await page.click('text=+ Lugar nuevo');
   await page.locator('.com-nuevo [data-k="direccion"]').fill('Calle Falsa 123');
+  await page.locator('.com-nuevo [data-k="localidad"]').fill('Morón');
   await page.locator('.com-nuevo [data-k="horario"]').fill('11:00');
   await page.click('#cf-guardar');
   const fila = page.locator('.com-fila', { hasText: empresa });
   await expect(fila).toContainText('Calle Falsa 123');
+  await expect(fila.locator('.com-dir')).toHaveText('Calle Falsa 123');
+  await expect(fila.locator('.com-loc')).toHaveText('Morón');
   await expect(fila).toContainText('Lun a Vie');
   await expect(fila).toContainText('Laura');
   await expect(fila).not.toContainText('Falta');
@@ -93,14 +96,14 @@ test('la casilla de la ficha suma el cliente a Contrareembolso y a Rendiciones, 
 test('embudo: cruza estado y forma de trabajar; tocar Clientes con una ficha abierta vuelve a la lista', async ({ browser }) => {
   const admin = await ventana(browser);
   await entrar(admin, 'ana.planet');
-  const m = ref('MOOV'), w = ref('WORK'), x = ref('BAJA');
-  for (const [nombre, llegada, estado] of [[m, 'moovex', 'activo'], [w, 'working', 'activo'], [x, 'moovex', 'inactivo']]) {
+  const m = ref('MOOV'), w = ref('SINC'), x = ref('BAJA');
+  for (const [nombre, llegada, estado] of [[m, 'moovex', 'activo'], [w, 'sin', 'activo'], [x, 'moovex', 'inactivo']]) {
     expect((await apiDe(admin, { action: 'com_guardar', nombre, llegada, estado })).ok).toBe(true);
   }
   const boton = admin.locator('#admin-clientes-btn'), fila = (t) => admin.locator('.com-fila', { hasText: t });
   await admin.evaluate(() => irA('planet-clientes'));
   await expect(fila(w)).toBeVisible();
-  await expect(fila(w)).not.toContainText('FALTA DIRECCIÓN');      // Working: no hace falta
+  await expect(fila(w)).not.toContainText('FALTA DIRECCIÓN');      // Sin colecta: no hace falta
   await expect(fila('GETBOX')).toContainText('FALTA DIRECCIÓN');   // sin definir
   await admin.click('#com-embudo');
   await admin.getByLabel('Moovex').check();

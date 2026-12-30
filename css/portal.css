@@ -1131,12 +1131,12 @@ body {
   border-radius: var(--radius-sm); padding: 9px 10px; min-width: 0;
 }
 .com-lista { background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); overflow: hidden; }
-.com-fila, .com-cabeza { display: grid; grid-template-columns: minmax(0, 1.3fr) 92px minmax(0, 2.6fr) minmax(0, 1.2fr); gap: 14px; align-items: center; }
+.com-fila, .com-cabeza { display: grid; grid-template-columns: minmax(0, 1.2fr) 70px minmax(0, 3.2fr) minmax(0, 1.1fr); gap: 14px; align-items: center; }
 .com-cabeza { padding: 9px 16px; background: var(--surface); color: var(--primary); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
-.com-lugares { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 8px 14px; align-items: center; }
+.com-lugares { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px 14px; align-items: center; }
 .com-fila small { display: block; font-size: 12px; color: var(--text-muted); }
 .com-suave { color: var(--text-muted); }
-.com-corte, .com-dir, .com-dias, .com-cont { overflow-wrap: anywhere; }
+.com-corte, .com-dir, .com-loc, .com-dias, .com-cont { overflow-wrap: anywhere; }
 .com-fila {
   width: 100%; padding: 12px 16px; border: 0; border-top: 1px solid var(--card-border); background: none;
   font: 400 13px var(--font); color: var(--text-secondary); text-align: left; cursor: pointer;
@@ -1162,8 +1162,9 @@ body {
   .com-fila { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; }
   .com-fila .com-lugares, .com-fila .com-cont { grid-column: 1 / -1; }
   .com-fila .com-corte:not(:has(.com-suave))::before { content: 'Corte '; color: var(--text-muted); }
-  .com-fila .com-lugares { grid-template-columns: minmax(0, 1fr) auto; }
-  .com-fila .com-corte:has(.com-suave), .com-fila .com-dias.com-suave { display: none; }
+  .com-fila .com-lugares { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; }
+  .com-fila .com-dir { grid-column: 1 / -1; }
+  .com-fila .com-corte:has(.com-suave), .com-fila .com-dias.com-suave, .com-fila .com-loc.com-suave:has(+ .com-dias.com-suave) { display: none; }
   .com-contacto { grid-template-columns: minmax(0, 1fr) auto; padding-bottom: 10px; border-bottom: 1px solid var(--card-border); }
   .com-contacto input { grid-column: 1 / -1; font-size: 16px; }
   .com-nuevo { flex-direction: column; }

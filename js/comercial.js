@@ -4,8 +4,8 @@
 // Todo lo de este archivo empieza con "com".
 
 const COM_LLEGADAS = {
-  colecta: 'Le hacemos colecta', traen: 'Lo traen ellos', moovex: 'Moovex', working: 'Working',
-  externa: 'Logística externa: le llevamos', sin: 'No le hacemos colecta',
+  colecta: 'Le hacemos colecta', sin: 'Sin colecta', moovex: 'Moovex',
+  externa: 'Logística externa: le llevamos',
 };
 const COM_DIAS = [['L', 'Lun'], ['M', 'Mar'], ['X', 'Mié'], ['J', 'Jue'], ['V', 'Vie'], ['S', 'Sáb']];
 const COM_PARA = ['General', 'Colectas', 'Pagos', 'Reclamos'];
@@ -89,7 +89,7 @@ function comPintar() {
   const q = normalizar($('com-busca').value.trim());
   const lugares = c => c.puntos.map(id => comPuntos.find(p => p.id === id)).filter(Boolean);
   const pasa = c => comPasaFiltro(c)
-    && (!q || normalizar([c.nombre, c.cuit, ...c.contactos.map(x => x.nombre + ' ' + x.telefono + ' ' + x.email), ...lugares(c).map(p => p.direccion + ' ' + p.localidad)].join(' ')).includes(q));
+    && (!q || normalizar([c.nombre, c.cuit, ...c.contactos.map(x => x.nombre + ' ' + x.telefono + ' ' + x.email), ...lugares(c).map(p => p.cliente + ' ' + p.direccion + ' ' + p.localidad)].join(' ')).includes(q));
   const lista = comFichas.filter(pasa);
   const activos = comFichas.filter(c => c.estado === 'activo');
   const incompletos = activos.filter(c => comFalta(c).length).length;
@@ -108,10 +108,10 @@ function comPintar() {
   const sinDireccion = p => /^(completar|a confirmar|x|-)?$/i.test(String(p.direccion || '').trim());   // cargado a medias
   const filaLugares = c => {
     const suyos = c.llegada === 'colecta' ? lugares(c) : [];
-    if (suyos.length) return suyos.map(p => `<span class="com-dir">${sinDireccion(p) ? faltaDir : esc(p.direccion)}${p.localidad ? `<small>${esc(p.localidad)}</small>` : ''}</span><span class="com-dias">${esc(comTextoDias(p.dias))}</span>`).join('');
+    if (suyos.length) return suyos.map(p => `<span class="com-dir">${sinDireccion(p) ? faltaDir : esc(p.direccion)}</span><span class="com-loc${p.localidad ? '' : ' com-suave'}">${esc(p.localidad) || '—'}</span><span class="com-dias">${esc(comTextoDias(p.dias))}</span>`).join('');
     // Sin definir cómo llega, o con colecta y sin lugar cargado
     const falta = c.estado === 'activo' && (!c.llegada || c.llegada === 'colecta');
-    return `<span class="com-dir">${falta ? faltaDir : `<span class="com-suave">${esc(COM_LLEGADAS[c.llegada] || '—')}</span>`}</span><span class="com-dias com-suave">—</span>`;
+    return `<span class="com-dir">${falta ? faltaDir : `<span class="com-suave">${esc(COM_LLEGADAS[c.llegada] || '—')}</span>`}</span><span class="com-loc com-suave">—</span><span class="com-dias com-suave">—</span>`;
   };
   const filaContacto = c => {
     const x = c.contactos.find(k => k.telefono || k.email);
@@ -121,7 +121,7 @@ function comPintar() {
   };
   $('clients-list').innerHTML = !lista.length
     ? `<div class="empty-state"><p>${comFichas.length ? 'Ningún cliente coincide' : 'Todavía no hay clientes cargados'}</p></div>`
-    : `<div class="com-lista"><div class="com-cabeza" aria-hidden="true"><span>Nombre</span><span>Corte</span><span class="com-lugares"><span>Dirección</span><span>Días de colecta</span></span><span>Contacto</span></div>
+    : `<div class="com-lista"><div class="com-cabeza" aria-hidden="true"><span>Nombre</span><span>Corte</span><span class="com-lugares"><span>Dirección</span><span>Localidad</span><span>Días de colecta</span></span><span>Contacto</span></div>
       ${lista.map(c => `<button class="com-fila" onclick="comAbrir(${c.id})">
         <span class="com-nombre">${esc(c.nombre)}${c.estado === 'activo' ? '' : ' <span class="etiqueta com-baja">Inactivo</span>'}</span>
         <span class="com-corte">${esc(c.corte) || '<span class="com-suave">—</span>'}</span>

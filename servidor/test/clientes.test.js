@@ -68,7 +68,8 @@ describe('ficha de clientes: guardar', () => {
     await admin({ action: 'com_guardar', id: jamui, nombre: 'Jamui', llegada: 'colecta', puntos: [p], estado: 'inactivo' });
     expect((await verPunto(p)).activo).toBe(1);
     // Se le saca el lugar: su nombre ya no figura ahí
-    await admin({ action: 'com_guardar', id: jamui, nombre: 'Jamui', llegada: 'traen' });
+    await admin({ action: 'com_guardar', id: jamui, nombre: 'Jamui', llegada: 'traen' });   // opción vieja: pasa a "Sin colecta"
+    expect((await admin({ action: 'com_fichas' })).fichas.find((f) => f.id === jamui).llegada).toBe('sin');
     expect((await verPunto(p)).lightdata_nombre).toBe('');
     await admin({ action: 'com_guardar', id: anika, nombre: 'Anika', llegada: 'colecta', puntos: [p], estado: 'inactivo' });
     expect((await verPunto(p)).activo).toBe(0);

@@ -7,7 +7,9 @@ import { ahoraAR, texto, idValido, esVerdadero } from './util.js';
 import { hora, dias, hoyAR, ajustarDiasArmados } from './colectas.js';
 import { normalizar, nombresLightdata } from './colectas_lightdata.js';
 
-export const LLEGADAS = ['colecta', 'traen', 'moovex', 'working', 'externa', 'sin'];
+export const LLEGADAS = ['colecta', 'sin', 'moovex', 'externa'];
+// Opciones que ya no están: las puede mandar una pantalla abierta desde antes del cambio
+const LLEGADA_VIEJA = { traen: 'sin', working: 'colecta' };
 const ESTADOS = ['activo', 'inactivo'];
 const MAX_CONTACTOS = 10, MAX_LUGARES = 20;
 const lista = (v) => (Array.isArray(v) ? v : []);
@@ -36,10 +38,11 @@ export async function guardarFicha(db, me, p) {
   const id = idValido(p.id);
   const antes = id ? await db.prepare('SELECT * FROM clientes WHERE id = ?').bind(id).first() : null;
   if (id && !antes) return err('Cliente no encontrado');
+  const llegada = LLEGADA_VIEJA[p.llegada] || p.llegada;
   const c = {
     nombre: unEspacio(p.nombre, 80),
     estado: ESTADOS.includes(p.estado) ? p.estado : 'activo',
-    llegada: LLEGADAS.includes(p.llegada) ? p.llegada : '',
+    llegada: LLEGADAS.includes(llegada) ? llegada : '',
     corte: texto(p.corte, 40),
     cuit: texto(p.cuit, 20),
     contrareembolso: esVerdadero(p.contrareembolso) ? 1 : 0,
