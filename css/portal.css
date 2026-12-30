@@ -1842,3 +1842,7 @@ body {
 .cbi-dia .col-mas { width: 28px; height: 28px; }
 .cbi-detalle { margin-bottom: 12px; font-size: 13px; }
 @media (max-width: 1450px) { .cbi-dia .km, .cbi-dia .costo { display: none; } .cbi-dia .dir { width: 108px; } .cbi-dia .lleg { width: 52px; } .cbi-dia th.lleg { white-space: normal; line-height: 1.15; } }
+/* Pantallas ampliadas (Windows al 150%): la dirección va debajo del nombre */
+.cbi-donde { display: none; overflow: hidden; text-overflow: ellipsis; color: var(--text-secondary); font-size: 11.5px; line-height: 1.2; }
+@media (max-width: 1365px) { .cbi-dia .dir { display: none; } .cbi-donde { display: block; } .cbi-dia .conf { width: 110px; } .cbi-dia .chofer { width: 160px; } .cbi-dia .est { width: 170px; } .cbi-dia .prog { width: 84px; } }
+@media (max-width: 1250px) { .cbi-dia .chofer { width: 124px; } .cbi-dia .lleg { display: none; } }

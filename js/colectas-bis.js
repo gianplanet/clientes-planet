@@ -247,7 +247,7 @@ function cbiPintarDia() {
   $('cbi-lista').innerHTML = cbiEntraTabla.matches ? cbiTablaDia(lista) : lista.map(cbiFilaHtml).join('');
 }
 // En pantallas angostas la tabla no entra: ahí quedan las tarjetas
-const cbiEntraTabla = matchMedia('(min-width: 1300px)');
+const cbiEntraTabla = matchMedia('(min-width: 1180px)');
 cbiEntraTabla.addEventListener('change', () => { if (cbiDia.length) cbiPintarDia(); });
 
 // ── EL DÍA EN TABLA: una colecta por renglón ──
@@ -278,9 +278,9 @@ function cbiRenglonHtml(c) {
   return `<tr class="cbi-renglon ${cls}" data-id="${c.id}">
     <td class="prog"><b>${esc(c.horario || '—')}</b></td>
     <td class="ret"${Number(c.auto) === 1 ? ' title="Dato de Lightdata"' : ''}>${c.retiro ? esc(c.retiro) + cbiTramo(c) : '—'}</td>
-    <td class="cli"><div class="cbi-nombre"><b title="${esc(c.cliente)}">${esc(c.cliente)}</b>${suyas.length > 1 ? `<span class="col-tag" title="Se retira de: ${esc(suyas.map(f => f.nombre).join(', '))}">${suyas.length} clientes</span>` : ''}${contacto}</div>
+    <td class="cli"><div class="cbi-nombre"><b title="${esc(c.cliente)}">${esc(c.cliente)}</b>${suyas.length > 1 ? `<span class="col-tag" title="Se retira de: ${esc(suyas.map(f => f.nombre).join(', '))}">${suyas.length} clientes</span>` : ''}${contacto}</div><div class="cbi-donde" title="${esc(donde)}">${esc(donde)}</div>
       ${alertas.map(a => `<div class="col-problema" title="${esc(a)}">${esc(a)}</div>`).join('')}</td>
-    <td class="corta" title="${esc(donde)}">${esc(donde)}</td>
+    <td class="corta dir" title="${esc(donde)}">${esc(donde)}</td>
     <td class="lleg">${esc(c.llegada_prog || '—')}</td>
     <td class="h">${esc(cbiCorte(c) || '—')}</td>
     <td class="km">${c.km != null ? esc(c.km) : '—'}</td>
