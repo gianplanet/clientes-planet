@@ -9,13 +9,15 @@ export const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC
 
 // Abre una ventana nueva (sin sesión) con el portal hablando con el servidor local.
 // opciones: las del contexto del navegador (por ejemplo, un modelo de celular).
-export async function ventana(browser, opciones = {}) {
+export async function ventana(browser, { conIntro, ...opciones } = {}) {
   const context = await browser.newContext(opciones);
   await context.route(API_PRODUCCION + '/**', async (route) => {
     const url = route.request().url().replace(API_PRODUCCION, API_LOCAL);
     try { await route.fulfill({ response: await route.fetch({ url }) }); }
     catch { /* la ventana se cerró con un pedido en camino */ }
   });
+  // La animación de entrada tapa la pantalla unos segundos: solo la mira su prueba
+  if (!conIntro) await context.addInitScript(() => { window.SIN_INTRO = true; });
   const page = await context.newPage();
   page.errores = [];
   page.on('pageerror', (e) => page.errores.push(e.message));

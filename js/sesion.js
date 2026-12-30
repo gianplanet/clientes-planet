@@ -253,6 +253,7 @@ async function entrar() {
   }
   sesion = Object.assign({}, res.user, { token: res.token });
   local.guardar('planet_user', sesion);
+  try { introPlanet(); } catch { cerrarIntro(); }   // es un adorno: nunca puede impedir el ingreso
   abrirVista();
   if (soloChofer()) renovarAvisos();
   if (soloUnModulo()) return;   // no tiene consultas
@@ -264,6 +265,7 @@ async function entrar() {
 
 function salir(sesionYaInvalida) {
   pararRevision();
+  cerrarIntro();
   if (sesion && sesionYaInvalida !== true) api({ action: 'logout' });
   local.borrar(claveCache());
   local.borrar(claveNotas());

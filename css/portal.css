@@ -1784,3 +1784,7 @@ body {
 .dc-barra .btn-chico:disabled { opacity: .45; }
 .dc-cuenta { margin-right: auto; font-size: 14px; color: var(--text-secondary); }
 .dc-cuenta b { font-size: 28px; color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* Entrada con el camión (js/intro.js) */
+.intro { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; overflow: hidden; background: #2D3177; cursor: pointer; }
+.intro svg { width: min(420px, 74vw); overflow: visible; }
