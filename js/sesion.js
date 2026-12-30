@@ -338,7 +338,7 @@ async function actualizarPermisos() {
   // Cambió de equipo (o de secciones, si es "Solo secciones"): la pantalla es otra, se arma de cero
   if (sesion.team !== equipoAntes) { location.reload(); return; }
   if (soloSecciones() && `${!!sesion.cobros},${!!sesion.colectas},${!!sesion.torre},${!!sesion.devoluciones},${!!sesion.comercial}` !== seccionesAntes) { location.reload(); return; }
-  if (esPlanet()) { mostrarBotonCobros(); mostrarBotonColectas(); mostrarBotonTorre(); mostrarBotonDevoluciones(); mostrarBotonComercial(); }
+  if (esPlanet()) { mostrarBotonCobros(); mostrarBotonColectas(); mostrarBotonColectasBis(); mostrarBotonTorre(); mostrarBotonDevoluciones(); mostrarBotonComercial(); }
 }
 
 // Al abrir el portal: si quedó una sesión guardada, entra directo mostrando

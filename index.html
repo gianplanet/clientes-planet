@@ -11,7 +11,7 @@
 <meta name="apple-mobile-web-app-title" content="Planet">
 <link rel="apple-touch-icon" href="logo.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;600;700&display=swap">
-<link rel="stylesheet" href="css/portal.css?v=61">
+<link rel="stylesheet" href="css/portal.css?v=62">
 </head>
 <body>
 
@@ -212,6 +212,10 @@
             <button class="sidebar-item" id="colectas-btn" hidden data-seccion="planet-colectas" onclick="irA('planet-colectas')">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="1" y="7" width="14" height="10" rx="1"/><path d="M15 10h4l3 3v4h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg>
               Colectas <span class="sidebar-badge" id="sb-colectas" hidden>0</span>
+            </button>
+            <button class="sidebar-item" id="colectas-bis-btn" hidden data-seccion="planet-colectas-bis" onclick="irA('planet-colectas-bis')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="1" y="7" width="14" height="10" rx="1"/><path d="M15 10h4l3 3v4h-7"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+              Colectas bis
             </button>
             <button class="sidebar-item" data-seccion="planet-consultas" onclick="irA('planet-consultas')">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
@@ -539,6 +543,123 @@
           </div>
         </div>
 
+        <!-- Planet sub: Colectas bis (en prueba, solo admins; se arma en js/colectas-bis.js) -->
+        <div class="planet-sub" id="planet-colectas-bis">
+          <p class="cbi-prueba"><b>En prueba.</b> Los choferes no reciben avisos por lo que cambies acá. Las colectas son las mismas que en Colectas.</p>
+          <div class="col-tabs" role="tablist">
+            <button class="col-tab on" data-v="dia" onclick="cbiVista('dia')">Día</button>
+            <button class="col-tab" data-v="rutas" onclick="cbiVista('rutas')">Rutas</button>
+            <button class="col-tab" data-v="deposito" onclick="cbiVista('deposito')">Depósito</button>
+            <button class="col-tab" data-v="clientes" onclick="cbiVista('clientes')">Clientes</button>
+            <button class="col-tab" data-v="choferes" onclick="cbiVista('choferes')">Choferes</button>
+            <button class="col-tab" data-v="resumen" onclick="cbiVista('resumen')">Resumen</button>
+            <button class="col-tab" data-v="mapa" onclick="cbiVista('mapa')">Mapa</button>
+          </div>
+
+          <div class="col-vista on" id="cbi-v-dia">
+            <div class="col-dia-bar">
+              <button class="btn-chico" onclick="cbiMoverDia(-1)" title="Día anterior">◀</button>
+              <label class="col-fecha"><span id="cbi-fecha-txt">—</span><input type="date" id="cbi-fecha" onchange="cbiIrADia(this.value)"></label>
+              <button class="btn-chico" onclick="cbiMoverDia(1)" title="Día siguiente">▶</button>
+              <button class="btn-chico" onclick="cbiIrADia(cbiHoy())">Hoy</button>
+              <span class="col-espacio"></span>
+              <button class="btn-chico" id="cbi-ld-btn" onclick="cbiTraerLightdata()" title="Completa Retiró, paquetes y En planta desde el Informe de Colecta de Lightdata">⟳ Lightdata <span class="col-ld-hora" id="cbi-ld-hora"></span></button>
+              <button class="btn-chico primario" onclick="cbiAbrirAgregar()">+ Agregar colecta</button>
+            </div>
+            <div id="cbi-ld-aviso"></div>
+            <div class="search-row col-busca col-busca-dia">
+              <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+              <input class="search-input" id="cbi-busca-dia" type="search" autocomplete="off" placeholder="Buscar cliente, dirección o chofer…" oninput="cbiPintarDia()">
+            </div>
+            <div class="cbi-filtros-fila"><div class="client-filter" id="cbi-filtros"></div><span class="cbi-totales" id="cbi-totales"></span></div>
+            <div id="cbi-lista"></div>
+          </div>
+
+          <div class="col-vista" id="cbi-v-clientes">
+            <div class="col-top">
+              <div class="search-row col-busca">
+                <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+                <input class="search-input" id="cbi-busca-punto" type="search" autocomplete="off" placeholder="Buscar cliente, dirección o localidad…" oninput="cbiPintarPuntos()">
+              </div>
+              <label class="check-fila"><input type="checkbox" id="cbi-con-falta" onchange="cbiPintarPuntos()"> Solo los que tienen algo por completar</label>
+              <button class="btn-chico" onclick="irA('planet-clientes')">Ir a Comercial</button>
+            </div>
+            <p class="field-hint" id="cbi-puntos-resumen"></p>
+            <div id="cbi-puntos"></div>
+          </div>
+
+          <div class="col-vista" id="cbi-v-choferes">
+            <div class="col-top">
+              <div class="search-row col-busca">
+                <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+                <input class="search-input" id="cbi-busca-chofer" type="search" autocomplete="off" placeholder="Buscar chofer o teléfono…" oninput="cbiPintarChoferes()">
+              </div>
+              <button class="btn-chico primario" onclick="cbiEditarChofer(0)">+ Nuevo chofer</button>
+            </div>
+            <div class="col-top">
+              <span class="field-hint">"Cobra la colecta": cada colecta se le paga aparte (fletes, autos). Si no, la colecta va sin costo.</span>
+            </div>
+            <div id="cbi-choferes"></div>
+            <h3 class="col-subtitulo">Cuadro de costo por distancia</h3>
+            <p class="field-hint">Es la referencia para el costo de un cliente nuevo. El costo de cada cliente se pone en "Clientes".</p>
+            <div id="cbi-tarifas"></div>
+          </div>
+
+          <div class="col-vista" id="cbi-v-mapa">
+            <div class="col-top">
+              <span class="field-hint" id="cbi-mapa-info">Última ubicación de cada chofer: la del celular (con la página de Planet abierta) o la de su último escaneo en Lightdata.</span>
+              <button class="btn-chico" onclick="cbiCargarMapa()">⟳ Actualizar</button>
+            </div>
+            <div class="col-mapa-caja">
+              <div id="cbi-mapa"></div>
+              <div id="cbi-mapa-lista"></div>
+            </div>
+          </div>
+
+          <div class="col-vista" id="cbi-v-deposito">
+            <div class="col-top">
+              <span class="field-hint">Tocá <b>Entró</b> cuando un chofer llega a descargar y <b>Salió</b> cuando se va. Lo mismo se ve en la tele del depósito.</span>
+              <span class="col-espacio"></span>
+              <button class="btn-chico" onclick="dbiTele('abrir')">📺 Abrir la tele</button>
+              <button class="btn-chico" onclick="dbiTele('copiar')">Copiar link</button>
+              <button class="btn-chico" onclick="dbiTele('nueva')" title="El link viejo deja de andar">Cambiar link</button>
+            </div>
+            <div id="dbi-cuerpo"></div>
+          </div>
+
+          <div class="col-vista" id="cbi-v-rutas">
+            <div class="ruta-barra">
+              <select id="rbi-chofer" class="ruta-selector" onchange="rbiElegir(Number(this.value))" aria-label="Chofer"></select>
+              <button class="ruta-sin" id="rbi-sin" onclick="rbiElegir(0)">Sin asignar</button>
+              <span class="field-hint">Viajes de <b id="rbi-fecha">—</b></span>
+              <span class="col-espacio"></span>
+              <button class="btn-chico" id="rbi-ver-mapa" onclick="rbiMostrarMapa()">🗺 Ver en el mapa</button>
+              <button class="btn-chico" id="rbi-rearmar" onclick="rbiRearmar()" title="Vuelve a armar los viajes por llegada al depósito">Rearmar viajes</button>
+              <button class="btn-chico primario" id="rbi-guardar" onclick="rbiGuardar(this)">Guardar</button>
+            </div>
+            <div class="ruta-aviso" id="rbi-aviso"></div>
+            <div id="rbi-cuerpo"></div>
+            <div id="rbi-mapa" hidden></div>
+          </div>
+
+          <div class="col-vista" id="cbi-v-resumen">
+            <div class="met-controles">
+              <div class="cob-fechas">
+                <label>Del <input type="date" id="cbi-res-desde" onchange="cbiCargarResumen()"></label>
+                <label>al <input type="date" id="cbi-res-hasta" onchange="cbiCargarResumen()"></label>
+              </div>
+              <div class="cob-atajos">
+                <button class="btn-chico" onclick="cbiAtajoResumen('semana')">Esta semana</button>
+                <button class="btn-chico" onclick="cbiAtajoResumen('anterior')">Semana pasada</button>
+                <button class="btn-chico" onclick="cbiAtajoResumen('mes')">Este mes</button>
+              </div>
+              <button class="btn-chico" onclick="cbiExcel()">⬇ Descargar Excel</button>
+            </div>
+            <div class="col-stats" id="cbi-res-stats"></div>
+            <div id="cbi-res-tablas"></div>
+          </div>
+        </div>
+
         <!-- Perfil del chofer: sus colectas del día (js/chofer.js) -->
         <div class="planet-sub" id="planet-chofer">
           <div class="chf-top">
@@ -707,14 +828,14 @@
 
 <!-- El orden importa: cada archivo usa lo de los anteriores -->
 <script src="js/base.js?v=14"></script>
-<script src="js/api.js?v=20"></script>
+<script src="js/api.js?v=21"></script>
 <script src="js/animaciones.js?v=14"></script>
 <script src="js/intro.js?v=1"></script>
-<script src="js/sesion.js?v=26"></script>
+<script src="js/sesion.js?v=27"></script>
 <script src="js/imagenes.js?v=13"></script>
 <script src="js/consultas.js?v=13"></script>
 <script src="js/cliente.js?v=14"></script>
-<script src="js/planet.js?v=26"></script>
+<script src="js/planet.js?v=27"></script>
 <script src="js/modulos.js?v=2"></script>
 <script src="js/metricas.js?v=14"></script>
 <script src="js/xlsx.js?v=17"></script>
@@ -727,6 +848,10 @@
 <script src="js/app-chofer.js?v=2"></script>
 <script src="js/rutas.js?v=7"></script>
 <script src="js/deposito.js?v=1"></script>
+<script src="js/colectas-bis.js?v=1"></script>
+<script src="js/elegir-chofer-bis.js?v=1"></script>
+<script src="js/rutas-bis.js?v=1"></script>
+<script src="js/deposito-bis.js?v=1"></script>
 <script src="js/devoluciones.js?v=2"></script>
 <script src="js/notas.js?v=13"></script>
 <script src="js/guia.js?v=16"></script>

@@ -1392,7 +1392,7 @@ body {
 .col-sug small { display: block; color: var(--text-muted); }
 .col-acciones-modal { align-items: center; }
 .col-ld-hora { font-size: 11px; opacity: .7; margin-left: 2px; }
-#col-ld-btn.girando { opacity: .7; }
+#col-ld-btn.girando, #cbi-ld-btn.girando { opacity: .7; }
 .col-auto { color: var(--purple-text); background: var(--purple-bg); border-radius: 99px; padding: 1px 7px; font-size: 11px; white-space: nowrap; }
 .col-ld-aviso { background: var(--warning-bg); color: var(--warning-text); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 12px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .col-ld-aviso .field-hint { flex-basis: 100%; color: var(--warning-text); opacity: .8; }
@@ -1417,12 +1417,12 @@ body {
 .col-problema { font-size: 12px; color: var(--danger-text); background: var(--danger-bg); border-radius: var(--radius-sm); padding: 3px 8px; margin: 3px 0; display: inline-block; }
 .col-acceso { font-family: ui-monospace, monospace; font-size: 12px; }
 .col-mapa-caja { display: grid; grid-template-columns: 1fr 260px; gap: 10px; }
-#col-mapa { height: 560px; border-radius: var(--radius); border: 1px solid var(--card-border); z-index: 0; }
-#col-mapa-lista { max-height: 560px; overflow: auto; display: grid; gap: 6px; align-content: start; }
+#col-mapa, #cbi-mapa { height: 560px; border-radius: var(--radius); border: 1px solid var(--card-border); z-index: 0; }
+#col-mapa-lista, #cbi-mapa-lista { max-height: 560px; overflow: auto; display: grid; gap: 6px; align-content: start; }
 .col-mapa-item { display: flex; gap: 8px; align-items: center; text-align: left; background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius-sm); padding: 8px 10px; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; }
 .col-mapa-item small { display: block; color: var(--text-muted); font-size: 12px; }
 .col-mapa-punto { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
-@media (max-width: 800px) { .col-mapa-caja { grid-template-columns: 1fr; } #col-mapa { height: 380px; } }
+@media (max-width: 800px) { .col-mapa-caja { grid-template-columns: 1fr; } #col-mapa, #cbi-mapa { height: 380px; } }
 
 /* Perfil del chofer (celular) */
 #screen-planet.solo-chofer .main-content { max-width: 640px; margin: 0 auto; padding: 12px; }
@@ -1514,7 +1514,7 @@ body {
 .ruta-tarde { color: var(--danger); font-weight: 600; }
 .ruta-sacar { color: var(--text-secondary); }
 .ruta-sacar:hover { color: var(--danger); }
-#ruta-mapa { height: 480px; border-radius: var(--radius); border: 1px solid var(--card-border); max-width: 900px; margin-top: 4px; }
+#ruta-mapa, #rbi-mapa { height: 480px; border-radius: var(--radius); border: 1px solid var(--card-border); max-width: 900px; margin-top: 4px; }
 .ruta-marca { color: #fff; border-radius: 50%; display: grid; place-items: center; font: 700 12px/26px var(--font); text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.4); border: 2px solid #fff; }
 .ruta-marca.v0 { background: #023BA5; } .ruta-marca.v1 { background: #059669; } .ruta-marca.v2 { background: #d97706; } .ruta-marca.v3 { background: #7c3aed; }
 .ruta-marca.hecha { background: #8A8A8A; }
@@ -1789,3 +1789,56 @@ body {
 /* Entrada con el camión (js/intro.js) */
 .intro { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; overflow: hidden; background: #2D3177; cursor: pointer; }
 .intro svg { width: min(420px, 74vw); overflow: visible; }
+
+/* ── Colectas bis (en prueba) ── */
+.cbi-prueba { background: var(--warning-bg); color: var(--warning-text); border-radius: var(--radius-sm); padding: 6px 12px; margin: 0 0 12px; font-size: 13px; }
+.cbi-falta { display: flex; flex-wrap: wrap; gap: 4px; }
+.cbi-botones { display: flex; gap: 6px; justify-content: flex-end; }
+.col-tabla .cbi-cliente + .cbi-cliente { margin-top: 6px; }
+/* El día en tabla: una colecta por renglón. Usa todo el ancho de la pantalla */
+@media (min-width: 1200px) { .desktop-frame:has(#planet-colectas-bis.active) { max-width: 1900px; } }
+.cbi-filtros-fila { display: flex; align-items: center; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; margin-bottom: 10px; }
+.cbi-filtros-fila .client-filter { margin: 0; }
+.cbi-totales { font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
+.cbi-totales b { color: var(--primary); }
+.cbi-dia-caja { background: var(--card); border: 1px solid var(--card-border); border-radius: var(--radius); }
+.cbi-dia { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 13px; }
+.cbi-dia th { position: sticky; top: 0; z-index: 2; background: var(--surface); color: var(--text-secondary); font-size: 12px; font-weight: 600; text-align: left; padding: 7px 5px; white-space: nowrap; }
+.cbi-dia th:first-child { border-top-left-radius: var(--radius); padding-left: 12px; }
+.cbi-dia th:last-child { border-top-right-radius: var(--radius); }
+.cbi-dia td { padding: 4px 5px; border-top: 1px solid var(--card-border); vertical-align: middle; white-space: nowrap; }
+.cbi-dia td:first-child { padding-left: 12px; box-shadow: inset 4px 0 0 var(--card-border); }
+.cbi-dia .camino td:first-child { box-shadow: inset 4px 0 0 var(--info); }
+.cbi-dia .hecha td:first-child { box-shadow: inset 4px 0 0 var(--success); }
+.cbi-dia .tarde td:first-child { box-shadow: inset 4px 0 0 var(--warning); }
+.cbi-dia .no td:first-child { box-shadow: inset 4px 0 0 var(--danger); }
+.cbi-renglon:hover td { background: var(--surface); }
+.cbi-renglon td.prog b { color: var(--primary); font-size: 14px; }
+.cbi-dia .h { width: 52px; } .cbi-dia .prog { width: 86px; } .cbi-dia .lleg { width: 78px; }
+.cbi-dia .h, .cbi-dia .prog, .cbi-dia .lleg { font-variant-numeric: tabular-nums; }
+.cbi-dia .km { width: 46px; } .cbi-dia .costo { width: 66px; }
+.cbi-dia .conf { width: 122px; } .cbi-dia .chofer { width: 136px; } .cbi-dia .paq { width: 54px; }
+.cbi-dia .ret { width: 88px; } .cbi-dia .est { width: 176px; } .cbi-dia .mas { width: 38px; }
+.cbi-dia .corta { overflow: hidden; text-overflow: ellipsis; color: var(--text-secondary); }
+.cbi-nombre { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cbi-nombre b { overflow: hidden; text-overflow: ellipsis; }
+.cbi-nombre .col-tag { background: var(--primary-light); color: var(--primary); flex-shrink: 0; }
+.cbi-tel { text-decoration: none; color: var(--primary); flex-shrink: 0; }
+.cbi-dia .col-problema { display: block; overflow: hidden; text-overflow: ellipsis; padding: 1px 6px; margin: 2px 0 0; }
+.cbi-dia .col-conf, .cbi-dia .col-elegir, .cbi-dia .col-paq { width: 100%; max-width: none; min-width: 0; }
+.cbi-dia .col-conf, .cbi-dia .col-elegir, .cbi-dia .col-paq, .cbi-dia .col-motivo { font: inherit; font-size: 12.5px; padding: 5px 6px; border: 1px solid var(--input-border); border-radius: var(--radius-sm); background-color: var(--input-bg); color: var(--text); }
+.cbi-dia .col-conf { color: var(--text-secondary); font-size: 12px; padding: 5px 2px; }
+.cbi-dia .col-conf.confirmada { color: var(--success-text); border-color: var(--success-text); }
+.cbi-dia .col-conf.rechazada { color: var(--danger); border-color: var(--danger); }
+.cbi-dia .col-elegir { padding-right: 24px; }
+.cbi-dia .col-paq { appearance: textfield; -moz-appearance: textfield; }
+.cbi-dia .col-paq::-webkit-inner-spin-button { appearance: none; margin: 0; }
+.cbi-dia .col-motivo { flex: 1; min-width: 0; width: 0; }
+.cbi-dia .col-elegir { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cbi-dia .ret { font-size: 12px; color: var(--text-secondary); white-space: normal; line-height: 1.25; }
+.cbi-otro { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--purple-text); }
+.cbi-dia .est div { display: flex; gap: 5px; }
+.cbi-dia .est .btn-chico { padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
+.cbi-dia .col-mas { width: 28px; height: 28px; }
+.cbi-detalle { margin-bottom: 12px; font-size: 13px; }
+@media (max-width: 1450px) { .cbi-dia .km, .cbi-dia .costo { display: none; } .cbi-dia .dir { width: 108px; } .cbi-dia .lleg { width: 52px; } .cbi-dia th.lleg { white-space: normal; line-height: 1.15; } }

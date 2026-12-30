@@ -32,6 +32,7 @@ import {
   datosColectas, guardarChofer, guardarPunto, verDia, agregarColecta, quitarColecta, guardarColecta, resumenColectas, filaNueva,
   confirmarColecta, guardarRuta, ubicarPunto,
 } from './colectas.js';
+import { datosBis, guardarLugar } from './colectas_bis.js';
 import { traerDeLightdata } from './colectas_lightdata.js';
 import { lightdataColectas, ubicacionesLightdata, envioParaDevolucion } from './lightdata.js';
 import { datosTorre, asignarTorre, alertaTorre, actualizarTorre, turnoTorre } from './torre.js';
@@ -225,6 +226,20 @@ const ACCIONES = {
   editar_cliente: { acceso: 'admin', fn: ({ db, p }) => editarCliente(db, p) },
   eliminar_cliente: { acceso: 'admin', fn: ({ db, p }) => eliminarCliente(db, p) },
 };
+
+// Colectas bis (en prueba): las mismas acciones que Colectas, solo para admins.
+// Lo que cambia tiene su propia función; agregar, quitar y guardar no le avisan al chofer.
+for (const n of ['dia', 'chofer', 'resumen', 'acceso', 'quitar_acceso', 'mapa', 'confirmar', 'ruta', 'ubicar_punto',
+  'deposito', 'entro', 'salio', 'descarga_borrar', 'tele', 'lightdata']) {
+  ACCIONES['cbis_' + n] = { acceso: 'admin', fn: ACCIONES['col_' + n].fn };
+}
+Object.assign(ACCIONES, {
+  cbis_datos: { acceso: 'admin', fn: async (c) => datosBis(c.db, await ACCIONES.col_datos.fn(c)) },
+  cbis_punto: { acceso: 'admin', fn: ({ db, me, p }) => guardarLugar(db, me, p) },
+  cbis_agregar: { acceso: 'admin', fn: ({ db, me, p }) => agregarColecta(db, me, p) },
+  cbis_quitar: { acceso: 'admin', fn: ({ db, me, p }) => quitarColecta(db, me, p) },
+  cbis_guardar: { acceso: 'admin', fn: ({ db, me, p }) => guardarColecta(db, me, p) },
+});
 
 const PERMITIDO = {
   sesion: () => true,

@@ -19,6 +19,7 @@ function abrirVistaPlanet() {
   ['metricas-btn', 'admin-btn'].forEach(id => { $(id).hidden = sesion.role !== 'admin'; });
   mostrarBotonCobros();
   mostrarBotonColectas();
+  mostrarBotonColectasBis();
   mostrarBotonTorre();
   mostrarBotonDevoluciones();
   mostrarBotonComercial();
@@ -428,6 +429,7 @@ function irA(id) {
   if (id === 'planet-metricas') cargarMetricas();
   if (id === 'planet-cobros') cargarCobros();
   if (id === 'planet-colectas') cargarColectas();
+  if (id === 'planet-colectas-bis') cargarColectasBis();
   if (id === 'planet-torre') cargarTorre();
   if (id === 'planet-devoluciones') cargarDevoluciones();
 }
